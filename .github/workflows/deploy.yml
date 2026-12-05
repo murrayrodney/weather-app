@@ -85,9 +85,9 @@ jobs:
       - name: derive app names from the configs
         run: |
           {
-            echo "API_APP=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/fly/api.toml)"
-            echo "POLLER_APP=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/fly/poller.toml)"
-            echo "BACKUP_APP=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/backup/fly.toml)"
+            echo "FLY_APP_API=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/fly/api.toml)"
+            echo "FLY_APP_POLLER=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/fly/poller.toml)"
+            echo "FLY_APP_BACKUP=$(sed -n 's/^app = "\(.*\)"/\1/p' ops/backup/fly.toml)"
           } >> "$GITHUB_ENV"
       - name: validate fly configs (needs the app tokens; api only once it ships)
         env:
@@ -121,16 +121,16 @@ jobs:
           TOKEN_POLLER: ${{ secrets.FLY_API_TOKEN_POLLER }}
           DEPLOY_API: ${{ vars.DEPLOY_API }}
         run: |
-          [ "$(FLY_API_TOKEN="$TOKEN_POLLER" flyctl machines list -a "$POLLER_APP" --json | jq length)" = 1 ]
-          [ "$DEPLOY_API" != true ] || [ "$(FLY_API_TOKEN="$TOKEN_API" flyctl machines list -a "$API_APP" --json | jq length)" = 1 ]
+          [ "$(FLY_API_TOKEN="$TOKEN_POLLER" flyctl machines list -a "$FLY_APP_POLLER" --json | jq length)" = 1 ]
+          [ "$DEPLOY_API" != true ] || [ "$(FLY_API_TOKEN="$TOKEN_API" flyctl machines list -a "$FLY_APP_API" --json | jq length)" = 1 ]
       - name: update backup image (only when ops/backup, size.sql or certs changed, and only if the machine exists)
         env: { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN_BACKUP }}" }
         run: |
           if git diff --quiet HEAD~1 HEAD -- ops/backup ops/db/checks/size.sql backend/certs; then echo unchanged; exit 0; fi
-          id=$(flyctl machines list -a "$BACKUP_APP" --json | jq -r '.[0].id // empty')
+          id=$(flyctl machines list -a "$FLY_APP_BACKUP" --json | jq -r '.[0].id // empty')
           if [ -z "$id" ]; then echo "no backup machine yet (first deploy): skipping"; exit 0; fi
           flyctl deploy . --config ops/backup/fly.toml --dockerfile ops/backup/Dockerfile --build-only --push --image-label "sha-${GITHUB_SHA::12}"
-          flyctl machine update "$id" --image "registry.fly.io/${BACKUP_APP}:sha-${GITHUB_SHA::12}" -a "$BACKUP_APP" --yes
+          flyctl machine update "$id" --image "registry.fly.io/${FLY_APP_BACKUP}:sha-${GITHUB_SHA::12}" -a "$FLY_APP_BACKUP" --yes
       - name: production exposure check (04, S6) as app_ci_check
         env: { EXPOSURE_DATABASE_URL: "${{ secrets.EXPOSURE_DATABASE_URL }}" }
         run: ops/db/checks/exposure.sh "${EXPOSURE_DATABASE_URL}&sslrootcert=${GITHUB_WORKSPACE}/backend/certs/supabase-ca.crt"
