@@ -6,13 +6,17 @@ all-features = false
 
 [advisories]
 yanked = "deny"
-# Each ignore is a known advisory with no fix that does not reach a production binary. Re-check when bumping.
+# Each ignore is a known advisory with no fix; each says whether it reaches a production binary. Re-check when bumping.
 ignore = [
     # rsa (Marvin timing attack, no patched release exists). Only a dev-dependency of the api crate, used to
     # generate throwaway RSA keys for JWT tests. Not in any shipped binary.
     { id = "RUSTSEC-2023-0071", reason = "rsa is an api dev-dependency (test key generation only); no fix exists" },
     # crypto-bigint 0.5.5, via elliptic-curve -> p256, again an api dev-dependency (test signing keys) only.
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.x is reached only through p256, an api dev-dependency" },
+    # chrono and chrono-tz are soft-deprecated (chronotope/chrono#1768): unmaintained, no vulnerability. These DO ship
+    # (sqlx 0.8 depends on chrono itself). chrono-tz no longer tracks tzdb changes: move time zone handling to jiff.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no vulnerability; sqlx 0.8 requires it" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no vulnerability; migrate to jiff after go-live" },
 ]
 
 [licenses]
