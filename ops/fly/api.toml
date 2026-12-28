@@ -13,8 +13,8 @@ kill_timeout = "30s"
   APP_ENV = "production"
   AWN_MODE = "live"
   RUST_LOG = "info"
-  SUPABASE_URL = "https://<project-ref>.supabase.co"
-  SUPABASE_JWKS_URL = "https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json"
+  SUPABASE_URL = "https://ymddigypalbplwbckkxp.supabase.co"
+  SUPABASE_JWKS_URL = "https://ymddigypalbplwbckkxp.supabase.co/auth/v1/.well-known/jwks.json"
 
 [http_service]
   processes = ["api"]
