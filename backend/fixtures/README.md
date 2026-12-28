@@ -20,10 +20,12 @@ awn/stations/<MAC>/history/page-NNNN.json[.gz]   newest first, <= 288 rows per p
 acis/<ID>__<sdate>__<edate>.json[.gz]            StnData for the seeded reference ids USW00099001..3, 1991-01-01 to 2026-09-30
 acis/stnmeta__<tag>.json             StnMeta answers for the baseline picker (plus a "recorded_bbox" member, see below)
 open-meteo/forecast__<tag>.json                  recorded Open-Meteo forecast (gfs_seamless), tags helena, laramie, loveland
-open-meteo/ensemble_ecmwf_ifs025__<tag>.json     recorded ECMWF IFS ensemble (51 members)
+open-meteo/ensemble_ecmwf_ifs025__<tag>.json     recorded ECMWF IFS ensemble (51 members; no wind, so replay has no wind range)
 open-meteo/previous_runs__<tag>__<from>__<to>.json  recorded Previous Runs window (16 days, leads 0..7)
 test/<case>/...                      small synthetic scenarios for tests, same layout (root = test/<case>)
 ```
+
+Replay serves the same Open-Meteo recordings for every `model` of the forecast routes.
 
 `<MAC>` is `AA:BB:CC:00:00:01`, `:02`, `:03` (the seeded stations in `ops/db/seed/seed.toml`). Any other API key in
 replay is `Unauthorized`. Replay shifts all timestamps once at process start so the newest reading equals now.

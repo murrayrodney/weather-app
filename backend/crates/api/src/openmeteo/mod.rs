@@ -34,13 +34,48 @@ pub const MAX_CONCURRENT_CALLS: usize = 3;
 pub const CALLS_PER_MINUTE: u32 = 60;
 pub const ENSEMBLE_MEMBERS: usize = 51;
 
-/// The deterministic `gfs_seamless` request's variables (02 5.6, proposal 07 section 3). The recorder reads these
+/// The model behind the deterministic forecast and the previous runs (02 5.6). The ensemble is always ECMWF.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ForecastModel {
+    Nbm,
+    #[default]
+    Gfs,
+    Ecmwf,
+    Gem,
+}
+
+impl ForecastModel {
+    /// The short id of the `model` query parameter.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "nbm" => Some(Self::Nbm),
+            "gfs" => Some(Self::Gfs),
+            "ecmwf" => Some(Self::Ecmwf),
+            "gem" => Some(Self::Gem),
+            _ => None,
+        }
+    }
+
+    /// Open-Meteo's name, sent as `models=` and reported in the response.
+    pub fn upstream_name(self) -> &'static str {
+        match self {
+            Self::Nbm => "ncep_nbm_conus",
+            Self::Gfs => "gfs_seamless",
+            Self::Ecmwf => "ecmwf_ifs",
+            Self::Gem => "gem_seamless",
+        }
+    }
+}
+
+/// The deterministic request's variables (02 5.6, proposal 07 section 3). The recorder reads these
 /// same lists, so the committed fixtures always carry what the parser needs.
 pub const FORECAST_HOURLY: &str = "temperature_2m,precipitation,precipitation_probability,apparent_temperature,\
     dew_point_2m,cloud_cover,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,\
     weather_code,snowfall";
 pub const FORECAST_DAILY: &str = "temperature_2m_max,temperature_2m_min,precipitation_sum,\
     precipitation_probability_max,sunrise,sunset,weather_code,snowfall_sum";
+/// The ensemble request's variables; the recorder reads the same list.
+pub const ENSEMBLE_HOURLY: &str = "temperature_2m,precipitation,wind_speed_10m";
 /// Wind is requested in mph (the API default is km/h). Pressure has no unit option: it is converted in the API.
 pub const FORECAST_WIND_SPEED_UNIT: &str = "mph";
 
@@ -100,6 +135,8 @@ pub struct EnsembleRaw {
     /// One series per member (control first).
     pub temp: Vec<Vec<Option<f64>>>,
     pub precip: Vec<Vec<Option<f64>>>,
+    /// mph. Empty unless every member is present.
+    pub wind: Vec<Vec<Option<f64>>>,
 }
 
 /// Index = lead in days (0 = latest run).
@@ -113,12 +150,17 @@ pub struct PrevRunsRaw {
 
 #[async_trait]
 pub trait OpenMeteoApi: Send + Sync {
-    async fn forecast(&self, loc: &ViewableStation) -> Result<ForecastRaw, OmError>;
+    async fn forecast(
+        &self,
+        loc: &ViewableStation,
+        model: ForecastModel,
+    ) -> Result<ForecastRaw, OmError>;
     async fn ensemble(&self, loc: &ViewableStation) -> Result<EnsembleRaw, OmError>;
     /// Hourly previous-runs data for the padded local-date window `from..=to`.
     async fn previous_runs(
         &self,
         loc: &ViewableStation,
+        model: ForecastModel,
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<PrevRunsRaw, OmError>;
@@ -157,7 +199,7 @@ impl Bucket {
 }
 
 type Key = (i64, i64);
-type ChangesKey = (i64, i64, NaiveDate, NaiveDate);
+type ChangesKey = (i64, i64, ForecastModel, NaiveDate, NaiveDate);
 
 fn key(loc: &ViewableStation) -> Key {
     (
@@ -169,7 +211,7 @@ fn key(loc: &ViewableStation) -> Key {
 /// Cache, single flight, concurrency cap and call budget in front of an [`OpenMeteoApi`].
 pub struct OpenMeteo {
     api: Arc<dyn OpenMeteoApi>,
-    forecasts: cache::TtlCache<Key, ForecastRaw>,
+    forecasts: cache::TtlCache<(Key, ForecastModel), ForecastRaw>,
     ensembles: cache::TtlCache<Key, EnsembleRaw>,
     changes: cache::TtlCache<ChangesKey, PrevRunsRaw>,
     permits: Semaphore,
@@ -212,9 +254,15 @@ impl OpenMeteo {
         fut.await
     }
 
-    pub async fn forecast(&self, loc: &ViewableStation) -> Result<Cached<ForecastRaw>, OmError> {
+    pub async fn forecast(
+        &self,
+        loc: &ViewableStation,
+        model: ForecastModel,
+    ) -> Result<Cached<ForecastRaw>, OmError> {
         self.forecasts
-            .get(key(loc), || self.upstream(self.api.forecast(loc)))
+            .get((key(loc), model), || {
+                self.upstream(self.api.forecast(loc, model))
+            })
             .await
     }
 
@@ -227,14 +275,16 @@ impl OpenMeteo {
     pub async fn previous_runs(
         &self,
         loc: &ViewableStation,
+        model: ForecastModel,
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Cached<PrevRunsRaw>, OmError> {
         let (a, b) = key(loc);
         self.changes
-            .get((a, b, from, to), || {
+            .get((a, b, model, from, to), || {
                 self.upstream(self.api.previous_runs(
                     loc,
+                    model,
                     from - Duration::days(1),
                     to + Duration::days(1),
                 ))

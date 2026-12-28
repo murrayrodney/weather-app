@@ -337,6 +337,10 @@ async fn forecast_shape_units_and_requests(db: PgPool) {
         .unwrap()
         .to_owned();
     assert!(q.contains("models=ecmwf_ifs025") && q.contains("forecast_days=15"));
+    assert!(q.contains("wind_speed_unit=mph"), "{q}");
+    assert!(q.contains("wind_speed_10m"), "{q}");
+    // The recording has no wind members: the wind percentiles are all null.
+    assert_wind_is_null(e);
     for p in ["/forecast", "/ensemble"] {
         assert!(!stub.requests(p).await[0]
             .url
@@ -344,6 +348,121 @@ async fn forecast_shape_units_and_requests(db: PgPool) {
             .to_lowercase()
             .contains("apikey"));
     }
+}
+
+/// Every wind percentile entry is null, one per step, and temperature still has values.
+fn assert_wind_is_null(ensemble: &Value) {
+    let h = &ensemble["hourly"];
+    for k in ["p10", "p50", "p90"] {
+        let wind = h["wind_mph"][k].as_array().unwrap();
+        assert_eq!(wind.len(), h["time"].as_array().unwrap().len(), "{k}");
+        assert!(wind.iter().all(Value::is_null), "{k}");
+    }
+    assert!(h["temperature_f"]["p50"][0].is_number());
+}
+
+/// The recorded ensemble with `count` wind series added (control first); series `m` is `m` mph at every step.
+fn ensemble_with_wind(count: usize) -> String {
+    let mut v: Value = serde_json::from_slice(&fixture("ensemble_ecmwf_ifs025__")).unwrap();
+    let h = v["hourly"].as_object_mut().unwrap();
+    let steps = h["time"].as_array().unwrap().len();
+    for m in 0..count {
+        let name = match m {
+            0 => "wind_speed_10m".to_owned(),
+            _ => format!("wind_speed_10m_member{m:02}"),
+        };
+        h.insert(name, json!(vec![m as f64; steps]));
+    }
+    v.to_string()
+}
+
+#[sqlx::test(migrations = false)]
+async fn ensemble_wind_percentiles(db: PgPool) {
+    let stub = Stub::start().await;
+    stub.status("/ensemble", 200, &ensemble_with_wind(51)).await;
+    let (w, s) = world(db, &stub).await;
+    let j = w.get("owner", &fpath(s)).await.json();
+    let wind = &j["ensemble"]["hourly"]["wind_mph"];
+    // Members are 0..=50 mph, so p10, p50 and p90 are 5, 25 and 45.
+    for (k, want) in [("p10", 5.0), ("p50", 25.0), ("p90", 45.0)] {
+        assert_eq!(wind[k][0].as_f64(), Some(want), "{k}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_partial_wind_set_gives_nulls_and_keeps_temperature(db: PgPool) {
+    let stub = Stub::start().await;
+    stub.status("/ensemble", 200, &ensemble_with_wind(50)).await;
+    let (w, s) = world(db, &stub).await;
+    let j = w.get("owner", &fpath(s)).await.json();
+    assert_wind_is_null(&j["ensemble"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unknown_or_empty_model_is_rejected_without_an_upstream_call(db: PgPool) {
+    let stub = Stub::start().await;
+    let (w, s) = world(db, &stub).await;
+    for model in ["icon", "gfs_seamless", ""] {
+        for path in [
+            format!("{}?model={model}", fpath(s)),
+            changes(s, &format!("from=2026-10-22&to=2026-10-24&model={model}")),
+        ] {
+            let r = w.get("owner", &path).await;
+            assert_eq!(
+                (r.status.as_u16(), r.code().as_str()),
+                (422, "validation_failed"),
+                "{path}"
+            );
+        }
+    }
+    assert_eq!(stub.server.received_requests().await.unwrap().len(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_model_is_requested_reported_and_cached_on_its_own(db: PgPool) {
+    let stub = Stub::start().await;
+    let (w, s) = world(db, &stub).await;
+    let range = "from=2026-10-22&to=2026-10-24";
+    let models = [
+        ("gfs", "gfs_seamless"),
+        ("nbm", "ncep_nbm_conus"),
+        ("ecmwf", "ecmwf_ifs"),
+        ("gem", "gem_seamless"),
+    ];
+    for (i, (id, name)) in models.into_iter().enumerate() {
+        let j = w
+            .get("owner", &format!("{}?model={id}", fpath(s)))
+            .await
+            .json();
+        assert_eq!(j["deterministic"]["model"], name);
+        let c = changes(s, &format!("{range}&model={id}"));
+        assert_eq!(w.get("owner", &c).await.json()["model"], name);
+        for p in ["/forecast", "/previous"] {
+            let requests = stub.requests(p).await;
+            assert_eq!(requests.len(), i + 1, "{p} {name}");
+            assert!(requests[i]
+                .url
+                .query_pairs()
+                .any(|(k, v)| k == "models" && v == name));
+        }
+    }
+    // Omitted means gfs and shares its cache entry; a repeated model is cached too; the ensemble was fetched once.
+    let j = w.get("owner", &fpath(s)).await.json();
+    assert_eq!(j["deterministic"]["model"], "gfs_seamless");
+    let j = w.get("owner", &changes(s, range)).await.json();
+    assert_eq!(j["model"], "gfs_seamless");
+    let f = w.get("owner", &format!("{}?model=nbm", fpath(s))).await;
+    assert_eq!(f.status, StatusCode::OK);
+    let c = changes(s, &format!("{range}&model=nbm"));
+    assert_eq!(w.get("owner", &c).await.status, StatusCode::OK);
+    assert_eq!(
+        (
+            stub.hits("/forecast").await,
+            stub.hits("/previous").await,
+            stub.hits("/ensemble").await
+        ),
+        (4, 4, 1)
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -453,6 +572,17 @@ async fn hidden_stations_cost_no_upstream_call_and_no_location_parameters(db: Pg
             StatusCode::NOT_FOUND,
             "{who}"
         );
+        // An invalid model does not reveal that the station exists.
+        for path in [
+            format!("{}?model=icon", fpath(s)),
+            changes(s, "from=2026-10-22&to=2026-10-24&model=icon"),
+        ] {
+            assert_eq!(
+                w.get(who, &path).await.status,
+                StatusCode::NOT_FOUND,
+                "{who} {path}"
+            );
+        }
     }
     assert_eq!(stub.server.received_requests().await.unwrap().len(), 0);
     for q in ["lat=1", "lon=1", "latitude=1", "location_id=x", "x=1"] {
@@ -678,8 +808,8 @@ async fn dst_days_missing_hours_and_probability_gaps(db: PgPool) {
 async fn one_user_cannot_drain_the_forecast_budget(db: PgPool) {
     let stub = Stub::start().await;
     let (w, s) = limited_world(db, &stub, false).await;
-    // Burst of ten across both routes, then 429 with Retry-After and no further upstream traffic.
-    for i in 0..10 {
+    // Burst of twenty across both routes, then 429 with Retry-After and no further upstream traffic.
+    for i in 0..20 {
         let path = if i % 2 == 0 {
             fpath(s)
         } else {

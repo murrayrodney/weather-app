@@ -9,9 +9,9 @@ use serde_json::Value;
 use url::Url;
 
 use super::{
-    DailyRaw, EnsembleRaw, ForecastRaw, OmError, OpenMeteoApi, PrevRunsRaw, ENSEMBLE_HOST,
-    ENSEMBLE_MEMBERS, FORECAST_DAILY, FORECAST_HOST, FORECAST_HOURLY, FORECAST_WIND_SPEED_UNIT,
-    PREVIOUS_RUNS_HOST,
+    DailyRaw, EnsembleRaw, ForecastModel, ForecastRaw, OmError, OpenMeteoApi, PrevRunsRaw,
+    ENSEMBLE_HOST, ENSEMBLE_HOURLY, ENSEMBLE_MEMBERS, FORECAST_DAILY, FORECAST_HOST,
+    FORECAST_HOURLY, FORECAST_WIND_SPEED_UNIT, PREVIOUS_RUNS_HOST,
 };
 use crate::access::ViewableStation;
 use crate::openmeteo::changes::LEADS;
@@ -180,10 +180,16 @@ pub fn parse_ensemble(bytes: &[u8], tz: Tz) -> Result<EnsembleRaw, OmError> {
         );
         return Err(OmError::Unavailable);
     }
+    // Wind is optional: a partial set is dropped, never turned into percentiles.
+    let mut wind = members(h, "wind_speed_10m", n);
+    if wind.len() != ENSEMBLE_MEMBERS {
+        wind.clear();
+    }
     Ok(EnsembleRaw {
         times,
         temp,
         precip,
+        wind,
     })
 }
 
@@ -328,9 +334,13 @@ fn common(loc: &ViewableStation) -> Vec<(&'static str, String)> {
 
 #[async_trait]
 impl OpenMeteoApi for LiveOpenMeteo {
-    async fn forecast(&self, loc: &ViewableStation) -> Result<ForecastRaw, OmError> {
+    async fn forecast(
+        &self,
+        loc: &ViewableStation,
+        model: ForecastModel,
+    ) -> Result<ForecastRaw, OmError> {
         let mut p = common(loc);
-        p.push(("models", "gfs_seamless".to_owned()));
+        p.push(("models", model.upstream_name().to_owned()));
         p.push(("hourly", FORECAST_HOURLY.to_owned()));
         p.push(("daily", FORECAST_DAILY.to_owned()));
         p.push(("wind_speed_unit", FORECAST_WIND_SPEED_UNIT.to_owned()));
@@ -344,7 +354,8 @@ impl OpenMeteoApi for LiveOpenMeteo {
     async fn ensemble(&self, loc: &ViewableStation) -> Result<EnsembleRaw, OmError> {
         let mut p = common(loc);
         p.push(("models", "ecmwf_ifs025".to_owned()));
-        p.push(("hourly", "temperature_2m,precipitation".to_owned()));
+        p.push(("hourly", ENSEMBLE_HOURLY.to_owned()));
+        p.push(("wind_speed_unit", FORECAST_WIND_SPEED_UNIT.to_owned()));
         p.push(("forecast_days", "15".to_owned()));
         let body = self
             .get(self.ensemble.clone(), &p, ENSEMBLE_TIMEOUT)
@@ -355,11 +366,12 @@ impl OpenMeteoApi for LiveOpenMeteo {
     async fn previous_runs(
         &self,
         loc: &ViewableStation,
+        model: ForecastModel,
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<PrevRunsRaw, OmError> {
         let mut p = common(loc);
-        p.push(("models", "gfs_seamless".to_owned()));
+        p.push(("models", model.upstream_name().to_owned()));
         let mut vars = Vec::new();
         for var in [
             "temperature_2m",

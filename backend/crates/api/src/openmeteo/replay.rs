@@ -1,5 +1,6 @@
 //! Replay client: recorded Open-Meteo answers from `$FIXTURES_DIR/open-meteo/`, shifted so the first hour of each series is
 //! local midnight of the station's current local date (02 5.6; the previous-runs window starts at its `from` date). No network.
+//! The requested model is ignored: every model gets the same recordings.
 //!
 //! The shift is elapsed time, not whole days: a DST change between the recording and the replay date makes the local
 //! midnight 1 hour different in UTC, so whole-day shifts would start the series at 23:00 the day before (proposal 07 phase 3).
@@ -13,7 +14,7 @@ use famweather_core::clock::Clock;
 use serde::Deserialize;
 
 use super::client::{parse_ensemble, parse_forecast, parse_previous_runs};
-use super::{EnsembleRaw, ForecastRaw, OmError, OpenMeteoApi, PrevRunsRaw};
+use super::{EnsembleRaw, ForecastModel, ForecastRaw, OmError, OpenMeteoApi, PrevRunsRaw};
 use crate::access::ViewableStation;
 
 pub struct ReplayOpenMeteo {
@@ -102,7 +103,11 @@ fn shift_to_midnight(
 
 #[async_trait]
 impl OpenMeteoApi for ReplayOpenMeteo {
-    async fn forecast(&self, loc: &ViewableStation) -> Result<ForecastRaw, OmError> {
+    async fn forecast(
+        &self,
+        loc: &ViewableStation,
+        _model: ForecastModel,
+    ) -> Result<ForecastRaw, OmError> {
         let mut raw = parse_forecast(&self.nearest("forecast__", loc)?, loc.timezone())?;
         let today = self.today(loc);
         let delta = shift_to_midnight(&raw.times, today, loc)?;
@@ -131,6 +136,7 @@ impl OpenMeteoApi for ReplayOpenMeteo {
     async fn previous_runs(
         &self,
         loc: &ViewableStation,
+        _model: ForecastModel,
         from: NaiveDate,
         _to: NaiveDate,
     ) -> Result<PrevRunsRaw, OmError> {
@@ -168,7 +174,7 @@ mod tests {
     async fn forecast_starts_at_local_midnight_before_the_dst_change() {
         let loc = station();
         let r = replay_at(Utc.with_ymd_and_hms(2026, 10, 30, 18, 0, 0).unwrap());
-        let f = r.forecast(&loc).await.unwrap();
+        let f = r.forecast(&loc, ForecastModel::Gfs).await.unwrap();
         assert_eq!(
             f.times[0],
             Utc.with_ymd_and_hms(2026, 10, 30, 6, 0, 0).unwrap()
@@ -184,7 +190,7 @@ mod tests {
         let r = replay_at(Utc.with_ymd_and_hms(2026, 11, 3, 18, 0, 0).unwrap());
         let midnight = Utc.with_ymd_and_hms(2026, 11, 3, 7, 0, 0).unwrap();
 
-        let f = r.forecast(&loc).await.unwrap();
+        let f = r.forecast(&loc, ForecastModel::Gfs).await.unwrap();
         assert_eq!(f.times[0], midnight);
         assert_eq!(f.times[0].with_timezone(&Denver).hour(), 0);
         assert_eq!(
@@ -226,7 +232,10 @@ mod tests {
         let loc = station();
         let r = replay_at(Utc.with_ymd_and_hms(2026, 10, 30, 18, 0, 0).unwrap());
         let from = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
-        let p = r.previous_runs(&loc, from, from).await.unwrap();
+        let p = r
+            .previous_runs(&loc, ForecastModel::Gfs, from, from)
+            .await
+            .unwrap();
         assert_eq!(
             p.times[0],
             Utc.with_ymd_and_hms(2026, 10, 28, 6, 0, 0).unwrap()

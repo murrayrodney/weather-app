@@ -1,6 +1,6 @@
 # Proposal 10: range colours, clickable legends, forecast-change layout
 
-Status: section 1 is built on branch `forecast-legend-colors`; section 2 is not built. Scope cut on 2026-12-28: Rodney found the precipitation, wind and forecast-change charts on the station page, so the dashboard stays as it is.
+Status: section 1 is built. Section 2 was approved on 2026-12-28 and is being built. Scope cut on 2026-12-28: Rodney found the precipitation, wind and forecast-change charts on the station page, so the dashboard stays as it is.
 
 ## 1. This PR (web only)
 
@@ -32,33 +32,34 @@ The accumulated band is drawn first in this panel. Today it is painted over the 
 - Playwright: legend by mouse and keyboard. Update tests that expect an `aria-hidden` legend, no "Precipitation" button, slider values on `panel-stack`, or the old column counts.
 - Docs: guide 01 (legends, colours, layout) and the superseded layout rule in proposal 09.
 
-## 2. Later, only if Rodney asks: model choice and wind range
+## 2. Model choice and wind range
 
-Reviewed three times and kept here so it need not be redone. Needs API changes, no database changes. NBM is the chosen default (Rodney, 2026-12-28).
+Approved by Rodney on 2026-12-28. No database changes. Two PRs, both from `main`; the API must be live before the web PR merges, because Netlify previews and the live site use the production API, and the old API answers 422 to an unknown query key.
 
-**F. Model parameter (4).** `GET /forecast?model=` and `/forecast/changes?model=` accept `nbm`, `gfs`, `ecmwf` (9 km `ecmwf_ifs`) or `gem`; anything else is 422; omitted means the default, `nbm`.
-- One Rust enum maps to the Open-Meteo name, passed to the trait's `forecast` and `previous_runs`. Both API cache keys gain the model. The ensemble request and cache stay shared.
-- The response's `model` reports the model used, replacing two hard-coded strings.
+**F. API: model parameter.** `GET /forecast?model=` and `/forecast/changes?model=` accept `nbm`, `gfs`, `ecmwf` or `gem`; anything else is 422 `validation_failed`.
+- Omitted means `gfs`, so the site that is already live does not change when the API ships. The web app always sends the model.
+- One Rust enum maps the short id to the Open-Meteo name (`ncep_nbm_conus`, `gfs_seamless`, `ecmwf_ifs`, `gem_seamless`), passed to the trait's `forecast` and `previous_runs`. The forecast and changes cache keys gain the model. The ensemble request and its cache stay shared.
+- The response's `model` stays the Open-Meteo name, now of the model used.
 - Replay ignores the model, so there are no per-model recordings.
-- The per-user forecast limit goes from 20/min, burst 10 to 60/min, burst 30. A five-station dashboard makes 5 requests per switch, so today a second quick switch would fail.
-- ICON is left out: it does not fill the 7-day chart.
+- The per-user forecast limit goes from 20/min, burst 10 to 30/min, burst 20. 60/min would let one user spend the whole upstream allowance (60/min).
 
-**G. Model dropdown (4).** One `ModelSelect` component (a native `<select>`) on the dashboard's Forecast view and the station page. The choice drives the forecast and the changes view, and is remembered in `localStorage`, reusing the theme code's safe storage access. The ensemble range stays ECMWF for every model, and the caption already says so.
-- The browser cache keys (`forecast|...` and `forecast-changes|...` in `endpoints.ts`) gain the model. The parameter is left off for the default model.
-- While a new model loads, the current forecast and changes charts stay on screen, dimmed, so hidden series, the chosen day and the chosen tab are kept. `createResource` already keeps the old data, so this is a change of template order in `ForecastRow` and `StationForecast`: error, then data (dimmed while loading), then the loading block. `StationForecast` also stops making the changes request wait for the forecast; it never uses the forecast's data, and the wait is what would blank the changes chart.
-- All-null pressure: no line, axis, legend item or tooltip row.
-- The "Chance of rain" tab, and its "not available before October 2024" note, are hidden when `changes.model` is ECMWF or GEM, which have no history for it. If that tab was selected, the view falls back to Rain.
+**G. Web: model dropdown.** One `ModelSelect` (a native `<select>`: NBM, GFS, ECMWF, GEM) after the dashboard's view tabs, in the Forecast view only, and in a controls row under the station page's Forecast heading, outside the loading and error branches. One shared store drives both pages and the changes view. It is remembered in `localStorage` with the theme code's safe storage access; missing or unknown means `nbm`.
+- The model is always sent, and is part of both browser cache keys.
+- While a new model loads, the current charts stay, dimmed by a class with `aria-busy`: the template order becomes error, data, loading. The changes request no longer waits for the forecast. Hidden series, day, tab and metric survive a switch.
+- All-null pressure (NBM): no line, right axis, legend item, tooltip row or mention in the aria label.
+- "Chance of rain" and its "not available before October 2024" note are hidden when `changes.model` is ECMWF or GEM; a selected Chance tab falls back to Rain and comes back with a model that has it.
 
-**H. Wind range (5).** Add `wind_speed_10m` to the ensemble request, with `wind_speed_unit=mph` (today that request sends no wind unit and would return km/h). Return `ensemble.hourly.wind_mph` as p10/p50/p90 and draw the band behind the speed line, with p90 included in the panel's scale. Wind stays out of the strict 51-member check, so responses without wind give nulls and no band. Direction has no range: percentiles of a compass bearing are not meaningful.
+**H. Wind range.** The API adds `wind_speed_10m` to the ensemble request with `wind_speed_unit=mph` and returns `ensemble.hourly.wind_mph` as p10/p50/p90. Wind is outside the strict 51-member error check: anything but 51 members gives nulls, never percentiles of a partial set. The web app draws the band behind the speed line, with p90 in the panel's domain, plus a legend item and tooltip row. No wind median line, and no range for gusts or direction. No new colour token.
 
-Tests: enum parsing, 422 for unknown models, cache separation, upstream `models=` and `wind_speed_unit`, the reported model, null pressure, wind present and absent, stored model, a model switch keeping hidden series. Fixtures are not re-recorded. Docs: guides 00, 01 and 02, proposals 06 and 07.
+**Range labels.** The range and median always come from the ECMWF ensemble, and often do not surround another model's line (section 3). They stay for every model, labelled "ECMWF range" and "ECMWF median" in the hourly and daily legends and tooltips, so they read as a second opinion.
 
 ## 3. Facts checked 2026-12-28 (live API calls, city coordinates)
 
 - Every field the API asks for is present for `ncep_nbm_conus`, `gfs_seamless`, `ecmwf_ifs` and `gem_seamless`. Missing data arrives as nulls, which `parse_forecast` accepts.
 - `pressure_msl` is all null for NBM.
-- Hours available out of 384: GFS 384, ECMWF 354, NBM 270, GEM 246, ICON 162.
-- Previous runs: temperature and precipitation exist for all four at every lead. Chance of precipitation at earlier leads exists only for GFS and NBM. NBM had no data in Jan 2024 and had data in Oct 2024.
+- Hours available out of 384 (varies a little by run): GFS 384, ECMWF 354-366, NBM 270-276, GEM 246, ICON 162. A partly covered last day has null daily values.
+- Previous runs: temperature and precipitation exist for all four at every lead for current dates. History at leads 1-7 starts in Jan 2024 or earlier for GFS and GEM, Oct 2024 for NBM and Oct 2025 for ECMWF. Chance of precipitation at earlier leads exists only for GFS and NBM. NBM had no data in Jan 2024 and had data in Oct 2024.
 - ECMWF ensemble has 51 members for `wind_speed_10m`. Adding three more variables grew the response from 0.21 MB to 0.50 MB (cap 4 MB).
 - NBM covers the continental US only. It has no ensemble.
 - Open-Meteo documents 7 cm of snow as 10 mm of water. NBM's own ratio varies by hour.
+- Share of the next 168 hours in which each model's line lay inside the ECMWF ensemble p10-p90 (one snapshot, not a climatology). Temperature, Helena / Denver: NBM 53% / 5%, GFS 46% / 23%, ECMWF 27% / 93%, GEM 26% / 21%. Wind: NBM 54% / 42%, GFS 52% / 55%, ECMWF 38% / 76%, GEM 48% / 48%.
