@@ -24,8 +24,21 @@ import {
   niceRange,
   temperatureDomain,
   valueExtent,
-  windCompass
+  windCompass,
+  rainOnly
 } from './forecast';
+
+describe('rainOnly', () => {
+  it('takes the melted snow (7 in of snow is 1 in of liquid) out of the precipitation', () => {
+    expect(rainOnly(0.1, 0.35)).toBeCloseTo(0.05);
+    expect(rainOnly(0.1, 0)).toBe(0.1);
+    expect(rainOnly(0.1, null)).toBe(0.1);
+  });
+  it('is never negative, and stays null without a precipitation value', () => {
+    expect(rainOnly(0.01, 0.7)).toBe(0);
+    expect(rainOnly(null, 0.35)).toBeNull();
+  });
+});
 
 const HOUR = 3600000;
 // America/Denver: MDT (UTC-6) until 2026-11-01 08:00Z, then MST (UTC-7). Local 2026-11-01 is a 25-hour day.

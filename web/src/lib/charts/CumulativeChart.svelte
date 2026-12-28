@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import type { YtdStation } from '$lib/api/types';
   import { WINTER_MONTHS } from '$lib/config';
   import { mdLabel } from '$lib/labels';
@@ -9,7 +10,7 @@
   import ChartFrame from './ChartFrame.svelte';
   import ChartLegend from './ChartLegend.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
-  import { legendLayout, type LegendItem } from './legend';
+  import { legendLayout, visibleRows, type LegendItem } from './legend';
   import { H, M, linePath, makeScales, ribbonPath } from './scales';
   import { cumulativeRows } from './tipRows';
   import { useCrosshair } from './useCrosshair.svelte';
@@ -108,6 +109,8 @@
     if (layers.outer) out.push({ label: 'Percentile band', mark: 'band', cls: 'band-outer' });
     return out;
   });
+  // Series hidden from the legend. "Percentile band" covers both bands, so the inner one goes with band-outer.
+  const hidden = new SvelteSet<string>();
   // The legend spans the plot (between its left and right margins), so no item runs past the plot's right edge.
   const legendWidth = $derived(width - M.l - M.r);
   const legendHeight = $derived(legendLayout(legendItems, legendWidth).height);
@@ -147,7 +150,7 @@
       metric === 'rain' ? 2 : 0,
       ` ${valueLabel}`
     );
-    return { title: mdLabel(md), rows };
+    return { title: mdLabel(md), rows: visibleRows(rows, hidden) };
   });
 </script>
 
@@ -162,8 +165,8 @@
   {/if}
   <div class="fit" bind:clientWidth={measured}>
     {#if legendHeight > 0}
-      <svg class="chart-svg plot legend-row" {width} height={legendHeight} aria-hidden="true">
-        <ChartLegend items={legendItems} x={M.l} y={0} width={legendWidth} testid="legend-cumulative" />
+      <svg class="chart-svg plot legend-row" {width} height={legendHeight}>
+        <ChartLegend items={legendItems} x={M.l} y={0} width={legendWidth} name="cumulative" {hidden} />
       </svg>
     {/if}
     <svg
@@ -191,14 +194,16 @@
       {#each monthTicks as t (t.x)}
         <text x={xs(t.x)} y={H - 8}>{t.label}</text>
       {/each}
-      {#if layers.outer}<path class="band-outer" d={ribbonPath(layers.outer.lower, layers.outer.upper, xs, ys)} />{/if}
-      {#if layers.inner}<path class="band-inner" d={ribbonPath(layers.inner.lower, layers.inner.upper, xs, ys)} />{/if}
-      {#if layers.median}<path class="line-median" d={linePath(layers.median, xs, ys)} />{/if}
+      {#if !hidden.has('band-outer')}
+        {#if layers.outer}<path class="band-outer" d={ribbonPath(layers.outer.lower, layers.outer.upper, xs, ys)} />{/if}
+        {#if layers.inner}<path class="band-inner" d={ribbonPath(layers.inner.lower, layers.inner.upper, xs, ys)} />{/if}
+      {/if}
+      {#if layers.median && !hidden.has('line-median')}<path class="line-median" d={linePath(layers.median, xs, ys)} />{/if}
       {#each priors as p (p.year)}
-        {#if p.drawn}<path class="line-prior" data-year={p.year} d={linePath(p.pts, xs, ys)} />{/if}
+        {#if p.drawn && !hidden.has('line-prior')}<path class="line-prior" data-year={p.year} d={linePath(p.pts, xs, ys)} />{/if}
       {/each}
-      <path class="line-current" d={linePath(completePts, xs, ys)} />
-      {#if split.partial.length > 0}<path class="line-current-partial" d={linePath(partialPts, xs, ys)} />{/if}
+      {#if !hidden.has('line-current')}<path class="line-current" d={linePath(completePts, xs, ys)} />{/if}
+      {#if split.partial.length > 0 && !hidden.has('line-current-partial')}<path class="line-current-partial" d={linePath(partialPts, xs, ys)} />{/if}
       {#if cursorX !== null}<line class="crosshair" x1={cursorX} x2={cursorX} y1={M.t} y2={H - M.b} />{/if}
       {#if cursorX !== null && tip}
         <ChartTooltip box={tip} anchorX={cursorX} plotLeft={M.l} plotRight={width - M.r} top={M.t} bottom={H - M.b} testid="tip-cumulative" />

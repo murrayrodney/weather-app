@@ -5,18 +5,12 @@ import { scaleLinear } from 'd3-scale';
 import { addDays } from '$lib/transforms/dates';
 import type { ChangeMetric } from '$lib/transforms/forecast';
 
-export const FACET_MIN_CELL = 150; // px, the narrowest panel that still reads
+const FACET_COLS = 3; // panels per row, so 7 days make 3 + 3 + 1
 export const FACET_GAP = 12; // px between panels, across and down
 export const FACET_CELL_H = 150; // px, title, plot and tick labels
 // Inside one panel: room for the y tick labels (left), the title (top) and the x labels (bottom). A panel without
 // tick labels (every column but the first) uses `bare` on the left, so its plot is wider.
 export const FACET_PAD = { left: 30, bare: 6, right: 6, top: 26, bottom: 22 } as const;
-
-export interface FacetOpts {
-  minCell?: number;
-  gap?: number;
-  cellH?: number;
-}
 
 export interface FacetCell {
   index: number; // panel index (target day order)
@@ -34,25 +28,18 @@ export interface FacetLayout {
   cells: FacetCell[];
 }
 
-/**
- * Balanced grid for `n` panels in `width` px. The most columns that fit at `minCell` set the row count, then the
- * columns are shared out evenly, so 7 panels give 4 + 3 rather than 6 + 1. Panels fill row by row.
- */
-export function facetLayout(width: number, n: number, opts: FacetOpts = {}): FacetLayout {
-  const minCell = opts.minCell ?? FACET_MIN_CELL;
-  const gap = opts.gap ?? FACET_GAP;
-  const cellH = opts.cellH ?? FACET_CELL_H;
-  if (n <= 0) return { cols: 0, rows: 0, cellW: 0, cellH, cells: [] };
-  const maxCols = Math.max(1, Math.floor((width + gap) / (minCell + gap)));
-  const rows = Math.ceil(n / maxCols);
-  const cols = Math.ceil(n / rows);
-  const cellW = Math.max(0, Math.floor((width - gap * (cols - 1)) / cols));
+/** A grid of `FACET_COLS` columns (fewer when there are fewer panels) for `n` panels in `width` px, filled row by row. */
+export function facetLayout(width: number, n: number): FacetLayout {
+  if (n <= 0) return { cols: 0, rows: 0, cellW: 0, cellH: FACET_CELL_H, cells: [] };
+  const cols = Math.min(FACET_COLS, n);
+  const rows = Math.ceil(n / cols);
+  const cellW = Math.max(0, Math.floor((width - FACET_GAP * (cols - 1)) / cols));
   const cells = Array.from({ length: n }, (_, index) => {
     const col = index % cols;
     const row = Math.floor(index / cols);
-    return { index, col, row, x: col * (cellW + gap), y: row * (cellH + gap) };
+    return { index, col, row, x: col * (cellW + FACET_GAP), y: row * (FACET_CELL_H + FACET_GAP) };
   });
-  return { cols, rows, cellW, cellH, cells };
+  return { cols, rows, cellW, cellH: FACET_CELL_H, cells };
 }
 
 /** A panel's title: "Today", "Tomorrow", "Yesterday", otherwise the weekday and day ("Mon 3"). Station-local dates. */

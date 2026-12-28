@@ -111,7 +111,7 @@
   <div class="fit" bind:clientWidth={measured}>
     {#if legendHeight > 0}
       <svg class={`chart-svg plot legend-row ${current.tone}`} {width} height={legendHeight} aria-hidden="true">
-        <ChartLegend items={legendItems} x={0} y={0} {width} testid="legend-changes" />
+        <ChartLegend items={legendItems} x={0} y={0} {width} name="changes" />
       </svg>
     {/if}
     <svg

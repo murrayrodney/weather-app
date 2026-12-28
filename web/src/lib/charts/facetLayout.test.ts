@@ -1,87 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { facetLayout, facetTitle, FACET_GAP, FACET_PAD, panelX, sharedYDomain, type FacetPoint } from './facetLayout';
 
-// Counts panels per row, e.g. 7 panels in 4 columns -> [4, 3].
-const rowCounts = (width: number, n: number) => {
-  const l = facetLayout(width, n);
-  return Array.from({ length: l.rows }, (_, r) => l.cells.filter((c) => c.row === r).length);
-};
-
-describe('facetLayout columns', () => {
-  it('gives 2 columns for 7 panels at phone width (390 px)', () => {
-    const l = facetLayout(390, 7);
-    expect(l.cols).toBe(2);
-    expect(l.rows).toBe(4);
-  });
-
-  it('gives 4 columns for 7 panels at tablet width (768 px)', () => {
-    const l = facetLayout(768, 7);
-    expect(l.cols).toBe(4);
-    expect(l.rows).toBe(2);
-  });
-
-  it('gives 4 columns for 7 panels at 1024 px', () => {
-    const l = facetLayout(1024, 7);
-    expect(l.cols).toBe(4);
-    expect(l.rows).toBe(2);
-  });
-
-  it('gives 7 columns for 7 panels at 1400 px, all on one row', () => {
-    const l = facetLayout(1400, 7);
-    expect(l.cols).toBe(7);
-    expect(l.rows).toBe(1);
-  });
-
-  it('gives 2 columns for 14 panels at 390 px and 7 per row at 1400 px', () => {
-    expect(facetLayout(390, 14)).toMatchObject({ cols: 2, rows: 7 });
-    expect(facetLayout(1400, 14)).toMatchObject({ cols: 7, rows: 2 });
-  });
-
-  it('gives 4 columns for 14 panels at 768 px and 5 at 1024 px', () => {
-    expect(facetLayout(768, 14)).toMatchObject({ cols: 4, rows: 4 });
-    expect(facetLayout(1024, 14)).toMatchObject({ cols: 5, rows: 3 });
-  });
-
-  it('keeps every cell at least the minimum width', () => {
-    for (const w of [390, 768, 1024, 1400]) {
-      const l = facetLayout(w, 14);
-      expect(l.cellW).toBeGreaterThanOrEqual(150);
+describe('facetLayout', () => {
+  it('lays 7 panels out in 3 columns at any width, as rows of 3, 3 and 1', () => {
+    for (const w of [390, 1024, 1400]) {
+      const l = facetLayout(w, 7);
+      expect(l).toMatchObject({ cols: 3, rows: 3 });
+      expect(l.cells.map((c) => [c.row, c.col])).toEqual([[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0]]);
     }
-  });
-});
-
-describe('facetLayout balance', () => {
-  it('splits 7 panels as 4 + 3 when two rows are needed, not 6 + 1', () => {
-    expect(rowCounts(768, 7)).toEqual([4, 3]);
-    expect(rowCounts(1024, 7)).toEqual([4, 3]);
+    expect(facetLayout(1400, 14)).toMatchObject({ cols: 3, rows: 5 });
   });
 
-  it('splits 7 panels as 2 + 2 + 2 + 1 at phone width', () => {
-    expect(rowCounts(390, 7)).toEqual([2, 2, 2, 1]);
+  it('uses fewer columns for fewer than 3 panels', () => {
+    expect(facetLayout(1024, 1)).toMatchObject({ cols: 1, rows: 1, cellW: 1024 });
+    expect(facetLayout(1024, 2)).toMatchObject({ cols: 2, rows: 1 });
   });
 
-  it('splits 14 panels at 1024 px as 5 + 5 + 4', () => {
-    expect(rowCounts(1024, 14)).toEqual([5, 5, 4]);
-  });
-
-  it('fills row by row, so the cell index runs left to right then down', () => {
-    const l = facetLayout(768, 7);
-    expect(l.cells.map((c) => [c.row, c.col])).toEqual([
-      [0, 0],
-      [0, 1],
-      [0, 2],
-      [0, 3],
-      [1, 0],
-      [1, 1],
-      [1, 2]
-    ]);
-  });
-
-  it('places cells by column and row offsets with the gap', () => {
-    const l = facetLayout(768, 7);
+  it('shares the width between the columns and places cells with the gap', () => {
+    const l = facetLayout(1024, 7);
+    expect(l.cellW).toBe(Math.floor((1024 - 2 * FACET_GAP) / 3));
     expect(l.cells[1].x).toBe(l.cellW + FACET_GAP);
-    expect(l.cells[4].x).toBe(0);
-    expect(l.cells[4].y).toBe(l.cellH + FACET_GAP);
+    expect(l.cells[3].x).toBe(0);
+    expect(l.cells[3].y).toBe(l.cellH + FACET_GAP);
   });
 
   it('returns an empty layout for no panels', () => {

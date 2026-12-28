@@ -80,6 +80,9 @@
   --c-cloud: #d6dde7;
   --c-night: #eef1f5;
   --c-winter: #eaedf2;
+  --c-band-forecast: #dde6f0; /* replaces --c-band-outer in the forecast charts */
+  --c-band-edge: #808799;
+  --band-edge-width: 0; /* range bands are edged in dark only */
   /* type, space, radius */
   --font-sans: 'Manrope Variable', Manrope, 'Helvetica Neue', Arial, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
@@ -145,7 +148,7 @@
   --c-median: #f0a07a;
   --c-feels: #c47cf0;
   --c-dew: #7fcaf5;
-  --c-freeze: #7d88a0;
+  --c-freeze: #94a0b8;
   --c-rain-bar: #5a9fe8;
   --c-range-precip: #f2d65a;
   --c-accum: #7fd8c8;
@@ -165,11 +168,14 @@
   --c-crosshair: #e7ebf3;
   --c-band-outer: #243049;
   --c-band-inner: #30405f;
-  --c-band-tmax: #3a3224;
-  --c-band-tmin: #243446;
+  --c-band-tmax: #5a4730;
+  --c-band-tmin: #2f4a66;
   --c-cloud: #3b4358;
   --c-night: #232a3c;
   --c-winter: #2b3347;
+  --c-band-forecast: #33476a;
+  --c-band-edge: #5a78a8;
+  --band-edge-width: 1px;
 }
 
 /* Dark tokens, no explicit choice: follow the OS. Keep this list identical to the data-theme block above. */
@@ -225,7 +231,7 @@
     --c-median: #f0a07a;
     --c-feels: #c47cf0;
     --c-dew: #7fcaf5;
-    --c-freeze: #7d88a0;
+    --c-freeze: #94a0b8;
     --c-rain-bar: #5a9fe8;
     --c-range-precip: #f2d65a;
     --c-accum: #7fd8c8;
@@ -245,11 +251,14 @@
     --c-crosshair: #e7ebf3;
     --c-band-outer: #243049;
     --c-band-inner: #30405f;
-    --c-band-tmax: #3a3224;
-    --c-band-tmin: #243446;
+    --c-band-tmax: #5a4730;
+    --c-band-tmin: #2f4a66;
     --c-cloud: #3b4358;
     --c-night: #232a3c;
     --c-winter: #2b3347;
+    --c-band-forecast: #33476a;
+    --c-band-edge: #5a78a8;
+    --band-edge-width: 1px;
   }
 }
 
@@ -932,6 +941,20 @@ label.field select {
 .chart-svg .band-tmin {
   fill: var(--c-band-tmin);
 }
+/* a 1 px edge marks every range in dark without a fill so bright that it hides the lines drawn over it */
+.chart-svg .band-outer,
+.chart-svg .band-inner,
+.chart-svg .band-tmax,
+.chart-svg .band-tmin,
+.chart-svg .band-accum {
+  stroke: var(--c-band-edge);
+  stroke-width: var(--band-edge-width);
+}
+/* the forecast charts (stack, daily and its legend) get the brighter fill; year to date keeps its two fills apart */
+.chart-svg.stack,
+.chart-svg.forecast-daily {
+  --c-band-outer: var(--c-band-forecast);
+}
 .chart-svg .line-current {
   fill: none;
   stroke: var(--c-current);
@@ -952,11 +975,13 @@ label.field select {
   fill: var(--c-current);
 }
 .chart-svg .bar-range {
-  stroke: var(--c-band-inner);
+  stroke: var(--c-range-precip);
   stroke-width: 6;
 }
 .chart-svg .marker {
   fill: var(--c-median);
+  stroke: var(--surface);
+  stroke-width: 1.5;
 }
 /* How the forecast changed (proposal 09): one panel per target day. A tone class sets the metric's token once as
    --tone, and the panel's marks read it, so a metric's line, bars and latest dot share one colour. Variation is by
@@ -1007,6 +1032,31 @@ label.field select {
 }
 .chart-svg .legend-band {
   fill: var(--surface);
+}
+/* legend buttons (hidden = dimmed and struck through), and the focus rings for them and the stack's slider */
+.chart-svg .legend-item[role='button'] {
+  cursor: pointer;
+  outline: none; /* the ring is on .legend-hit, below */
+}
+.chart-svg .stack-slider:focus-visible {
+  outline: none; /* the ring is on the svg, below */
+}
+.chart-svg .legend-item[aria-pressed='false'] {
+  opacity: 0.45;
+}
+.chart-svg .legend-item[aria-pressed='false'] .legend-label {
+  text-decoration: line-through;
+}
+.chart-svg .legend-hit {
+  fill: transparent;
+}
+.chart-svg .legend-item:focus-visible .legend-hit {
+  stroke: var(--focus);
+  stroke-width: 2;
+}
+.chart-svg.stack:has(.stack-slider:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .provenance {
   font-size: 0.8rem;

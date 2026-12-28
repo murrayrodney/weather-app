@@ -15,6 +15,7 @@
     nowX,
     pageCount,
     pageStart,
+    rainOnly,
     accumDomain,
     hourlyRainDomain,
     sliceHourly,
@@ -67,6 +68,8 @@
 
   // Y domains: the whole range in full mode (pinned while paging), the visible window in compact mode.
   const span = $derived(compact ? hw : full);
+  // Rain bars and the "Hourly rain" value: the API's precipitation includes melted snow.
+  const rainIn = $derived(det ? det.precip_in.map((p, i) => rainOnly(p, det.snow_in[i])) : []);
   const tempDomain = $derived(temperatureDomain(span));
   const rainDomain = $derived(hourlyRainDomain(span));
   const accumAxis = $derived(accumDomain(span));
@@ -103,7 +106,7 @@
     { label: '32 F', mark: 'line', cls: 'ref-freeze' }
   ]);
   const precipLegend = $derived.by((): LegendItem[] => [
-    ...(ens ? [{ label: 'Rain range', mark: 'line' as const, cls: 'range-precip' }] : []),
+    ...(ens ? [{ label: 'Precipitation range', mark: 'line' as const, cls: 'range-precip' }] : []),
     ...(det ? [{ label: 'Hourly rain', mark: 'bar' as const, cls: 'bar-precip' }] : []),
     ...(det && snowMax > 0 ? [{ label: 'Snow', mark: 'hatch' as const, cls: 'bar-snow' }] : []),
     ...(det ? [{ label: 'Accumulated', mark: 'line' as const, cls: 'line-accum' }] : []),
@@ -182,16 +185,15 @@
     if (compact) return [];
     const p = layout.panels[1];
     const out: Layer[] = [];
+    // The accumulated band goes first, so it does not paint over the rain bars and range marks.
+    const accum = ens ? forecastBand(ens.precip_accum_in) : null;
+    if (accum) out.push({ cls: 'band-accum', d: ribbonPath(accum.lower, accum.upper, xAt, p.right[0].y) });
     if (ens) out.push({ cls: 'range-precip', d: rangePath(lineFrom(ens.precip_in.p10), lineFrom(ens.precip_in.p90), xAt, p.y) });
-    if (det) out.push({ cls: 'bar-precip', d: barPath(det.precip_in, xAt, p.y, barHalf) });
+    if (det) out.push({ cls: 'bar-precip', d: barPath(rainIn, xAt, p.y, barHalf) });
     // Right-hand axes: [0] accumulated total, [1] chance of precipitation, [2] snow (only when there is snowfall).
     const yTotal = p.right[0].y;
     if (det && p.right[2]) out.push({ cls: 'bar-snow', d: barPath(det.snow_in, xAt, p.right[2].y, barHalf), hatch: true });
-    if (ens) {
-      const b = forecastBand(ens.precip_accum_in);
-      out.push({ cls: 'band-accum', d: ribbonPath(b.lower, b.upper, xAt, yTotal) });
-      out.push({ cls: 'line-median', d: linePath(b.median, xAt, yTotal) });
-    }
+    if (accum) out.push({ cls: 'line-median', d: linePath(accum.median, xAt, yTotal) });
     if (det) {
       out.push({ cls: 'line-accum', d: linePath(lineFrom(det.precip_accum_in), xAt, yTotal) });
       out.push({ cls: 'line-prob', d: linePath(lineFrom(det.prob_precip), xAt, p.right[1].y) });
@@ -286,9 +288,9 @@
     const temp: TipRow[] = hourTempRows(det, ens, i);
     if (compact) return [{ title, rows: temp }];
 
-    const rain: TipRow[] = [{ label: 'Hourly rain', value: val(det.precip_in[i], 2, ' in'), mark: 'bar', cls: 'bar-precip' }];
+    const rain: TipRow[] = [{ label: 'Hourly rain', value: val(rainIn[i], 2, ' in'), mark: 'bar', cls: 'bar-precip' }];
     if (ens) {
-      rain.push({ label: 'Rain range', value: fmtRange(ens.precip_in.p10[i], ens.precip_in.p90[i], 2, ' in'), mark: 'line', cls: 'range-precip' });
+      rain.push({ label: 'Precipitation range', value: fmtRange(ens.precip_in.p10[i], ens.precip_in.p90[i], 2, ' in'), mark: 'line', cls: 'range-precip' });
     }
     rain.push({ label: 'Accumulated', value: val(det.precip_accum_in[i], 2, ' in'), mark: 'line', cls: 'line-accum' });
     if (ens) {
@@ -315,7 +317,7 @@
     const wind: TipRow[] = [
       { label: 'Wind speed', value: val(det.wind_mph[i], 0, ' mph'), mark: 'line', cls: 'line-wind' },
       { label: 'Gusts', value: val(det.gust_mph[i], 0, ' mph'), mark: 'line', cls: 'line-gust' },
-      { label: 'Wind from', value: typeof dir === 'number' ? windCompass(dir) : 'no value' }
+      { label: 'Wind from', value: typeof dir === 'number' ? windCompass(dir) : 'no value', cls: 'wind-arrow' }
     ];
 
     return [

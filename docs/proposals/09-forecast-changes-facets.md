@@ -35,6 +35,8 @@ Each panel reads: "this is what the model said about that day, starting a week o
 
 ## 2. Grid layout
 
+> **Superseded (proposal 10, item C):** the column count no longer depends on width. The grid is always 3 columns (fewer when there are fewer than 3 panels), so 7 days make rows of 3, 3 and 1. The "Column count" bullet below is history.
+
 - **Column count** is computed from the measured width (the chart already measures and draws at 1:1 pixels): `maxCols = floor((width + gap) / (MIN_CELL + gap))` with `MIN_CELL` about 150 px; then `rows = ceil(n / maxCols)` and `cols = ceil(n / rows)`, so rows are balanced. That gives 2 columns at 390 px (7 panels: 2+2+2+1), 4 at tablet and desktop for 7 panels (4+3), and for 14 panels up to 7 per row (7+7). This is `col_wrap` with sensible balancing. It lives in a pure, unit-tested `facetLayout.ts`.
 - **Cell** is about 150 px tall: title and subtitle (about 34 px), plot (about 72 px), tick labels (about 22 px). Every panel shows `7d` at the left and `latest` at the right (tiny), with a tick per lead.
 - **One SVG**, not 7 to 14: it keeps one `role="slider"`, one measured width, one shared tooltip layer, and no CSS grid or `style=`. Geometry is attributes (`transform` per cell); variation is classes. Same approach as `PanelStack`.

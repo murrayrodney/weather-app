@@ -34,6 +34,14 @@ export function lineFrom(values: (number | null)[]): (Pt | null)[] {
   return values.map((v, i) => pt(v, i));
 }
 
+/**
+ * The rain part of an hour's precipitation, which includes melted snow. Open-Meteo counts 7 cm of snow as 10 mm of
+ * water, so 7 in of snow is 1 in of liquid.
+ */
+export function rainOnly(precipIn: number | null, snowIn: number | null): number | null {
+  return precipIn === null ? null : Math.max(0, precipIn - (snowIn ?? 0) / 7);
+}
+
 /** The deterministic hourly series the stack draws (one array per series, aligned to `time`). */
 interface HourlyDet {
   temperature_f: (number | null)[];
