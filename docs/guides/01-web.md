@@ -32,7 +32,7 @@ Does not own (reference these files):
 - Ingest and reference data (including the ACIS client): `03-poller.md`. Forecasts and the forecast-change data: `02-api.md` 5.6 (nothing is stored). GDD is computed by the API at query time (`02-api.md` 5.5, `04-database.md` `app.gdd_day`); the web only sends the settings.
 - Schema, Supabase project auth settings (sign-ups off, password rules, link expiry, no SMTP; the emailed-links growth path), the `admin invite`/`reset-link` commands that print the set-password link, seed data: `04-database.md`.
 - Docker Compose, `ops/caddy/Caddyfile`, `make` targets, how `web/build` is produced and served locally: `05-local-dev.md`.
-- Netlify site settings (base dir, production branch `production`, PR deploy previews on / branch deploys None, env vars), Fly URL, CI: `06-deploy-ops.md`. `netlify.toml` (owned here) carries the `[build] ignore` command that skips previews for `dependabot/*` branches.
+- Netlify site settings (base dir, production branch `production`, PR deploy previews on / branch deploys `main` only, env vars), Fly URL, CI: `06-deploy-ops.md`. `netlify.toml` (owned here) carries the `[build] ignore` command that skips previews for `dependabot/*` branches and all branch-deploy builds.
 
 ## 2. Decisions applied
 
@@ -573,9 +573,10 @@ Netlify does not apply `[[headers]]` to proxied content, so API responses carry 
 [build]
   command = "npm ci && npm run build && node scripts/check-build.mjs && node scripts/headers.mjs check && node scripts/check-bundle-secrets.mjs"
   publish = "build"
-  # Skip Dependabot deploy previews: exit 0 = skip the build, exit 1 = build.
+  # Skip Dependabot deploy previews and every branch deploy: exit 0 = skip the build, exit 1 = build.
+  # Branch deploys are enabled for `main` only because Netlify previews a pull request only if its base branch has them.
   # CONTEXT and HEAD (the pull request's head branch) are Netlify build variables; confirm the names in Netlify's "Environment variables" docs and a first Dependabot PR.
-  ignore = 'test "$CONTEXT" = deploy-preview && case "$HEAD" in dependabot/*) exit 0;; esac; exit 1'
+  ignore = 'case "$CONTEXT:$HEAD" in branch-deploy:*|deploy-preview:dependabot/*) exit 0;; esac; exit 1'
 
 [build.environment]
   NODE_VERSION = "26"
@@ -612,7 +613,7 @@ Notes:
 - `NODE_VERSION` equals the major of `.nvmrc` (`check-build.mjs` asserts they match). If the Fly app name differs, 06 changes the one `to =` line and tells 01.
 - The `/_app/*` 404 rule sits before `/*`. Real files under `/_app/` are static and win. A `404.html` is not produced by the static adapter: add `static/404.html` (a minimal static page, no inline script/style) so the rule has a target.
 - The generated block contains one `[[headers]] for = "/*"` section and one `[[headers]] for = "/_app/immutable/*"` section, with values exactly as in `security-headers.json`. The production CSP literal is: `style-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-<announcer-hash>'; img-src 'self'; font-src 'self'; connect-src 'self' https://<project-ref>.supabase.co; manifest-src 'self'; media-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`.
-- Netlify site settings (base directory `web`, production branch `production` moved only by 06's gated `deploy.yml`, deploy previews on for pull requests, branch deploys None) are owned by `06-deploy-ops.md`. `/version.txt` is a real static file (the SPA fallback does not shadow it), has no immutable caching, and is not covered by the CSP/headers special cases beyond the `/*` block; 06's deploy smoke step polls it until it equals the released SHA. The proxy has a request timeout (about 26 s, confirm); the API's overall request timeout is 25 s (02), below that.
+- Netlify site settings (base directory `web`, production branch `production` moved only by 06's gated `deploy.yml`, deploy previews on for pull requests, branch deploys `main` only) are owned by `06-deploy-ops.md`. `/version.txt` is a real static file (the SPA fallback does not shadow it), has no immutable caching, and is not covered by the CSP/headers special cases beyond the `/*` block; 06's deploy smoke step polls it until it equals the released SHA. The proxy has a request timeout (about 26 s, confirm); the API's overall request timeout is 25 s (02), below that.
 - Uncommenting the signed line before the API deploys with `NETLIFY_PROXY_SECRET` would break the proxy.
 
 Caddy: the literal Caddyfile belongs to `05-local-dev.md` (section 5.3). The web contract on it is: it imports the generated `ops/caddy/security-headers.caddy` and defines no security-header values itself (its own `Cache-Control` per matcher is allowed); `header -Server`; immutable `Cache-Control` on `/_app/immutable/*` and `no-cache` on everything else via a negated matcher; `GET /` rewritten to `/200.html`; `try_files {path} /200.html` for the SPA fallback, with a separate `handle /_app/*` block before the catch-all so a missing chunk is a 404 (as in 05 section 5.3); `/api/*` and `handle_path /auth/v1/*` proxied without the static headers.
