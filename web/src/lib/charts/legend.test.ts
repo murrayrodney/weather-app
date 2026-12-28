@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemWidth, LEGEND_ROW, legendLayout, type LegendItem } from './legend';
+import { itemWidth, LEGEND_ROW, legendLayout, toggleSeries, visibleRows, type LegendItem } from './legend';
 
 const item = (label: string, cls = 'line-x'): LegendItem => ({ label, mark: 'line', cls });
 
@@ -18,7 +18,7 @@ describe('legendLayout', () => {
   });
 
   it('wraps an item that does not fit to a second row, starting again at x = 0', () => {
-    const items = [item('Accumulated range'), item('Chance of precipitation'), item('Snow')];
+    const items = [item('Precipitation range'), item('Chance of precipitation'), item('Snow')];
     // The first two do not share a row at this width; "Snow" follows the second one only if it fits there.
     const width = itemWidth(items[0]) + 10;
     const l = legendLayout(items, width);
@@ -44,5 +44,27 @@ describe('legendLayout', () => {
 
   it('places the swatch and label width from the label length', () => {
     expect(itemWidth(item('abcd'))).toBeGreaterThan(itemWidth(item('ab')));
+  });
+});
+
+describe('hidden series', () => {
+  const rows = [{ cls: 'line-median' }, { cls: 'band-outer' }, { cls: undefined }];
+
+  it('drops the hidden series and keeps rows without a class', () => {
+    expect(visibleRows(rows, new Set(['line-median']))).toEqual([{ cls: 'band-outer' }, { cls: undefined }]);
+  });
+
+  it('matches within its scope only, so one panel can hide a class another panel keeps', () => {
+    const hidden = new Set(['precipitation:line-median']);
+    expect(visibleRows(rows, hidden, 'temperature:')).toEqual(rows);
+    expect(visibleRows(rows, hidden, 'precipitation:')).toHaveLength(2);
+  });
+
+  it('toggleSeries hides and shows again', () => {
+    const hidden = new Set<string>();
+    toggleSeries(hidden, 'line-dew');
+    expect([...hidden]).toEqual(['line-dew']);
+    toggleSeries(hidden, 'line-dew');
+    expect(hidden.size).toBe(0);
   });
 });

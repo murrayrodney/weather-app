@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import type { Forecast } from '$lib/api/types';
   import ForecastNotes from '$lib/components/ForecastNotes.svelte';
   import { formatDateShort } from '$lib/transforms/dates';
@@ -8,7 +9,7 @@
   import DayStrip from './DayStrip.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import ForecastStack from './ForecastStack.svelte';
-  import { legendLayout, type LegendItem } from './legend';
+  import { legendLayout, visibleRows, type LegendItem } from './legend';
   import { M, linePath, makeScales, ribbonPath } from './scales';
   import type { StripCell } from './stackLayout';
   import { dailyPrecipRows, dailyTempRows } from './tipRows';
@@ -85,6 +86,9 @@
     }
     return out;
   });
+  // Series hidden from the legend, per variable: both tabs draw a median and an ensemble band.
+  const hidden = new SvelteSet<string>();
+  const scope = $derived(`${variable}:`);
   // The legend spans the plot (between its left and right margins), so no item runs past the plot's right edge.
   const legendWidth = $derived(width - M.l - M.r);
   const legendHeight = $derived(legendLayout(legendItems, legendWidth).height);
@@ -134,7 +138,7 @@
     const day = i === null ? undefined : days[i];
     if (i === null || !day) return null;
     const rows = variable === 'temp' ? dailyTempRows(det?.daily[i], ens?.daily[i]) : dailyPrecipRows(det?.daily[i], ens?.daily[i]);
-    return { title: tipDate(day.date), rows };
+    return { title: tipDate(day.date), rows: visibleRows(rows, hidden, scope) };
   });
 
   /** Switches the horizon; the crosshair is cleared because it refers to the view it was drawn in. */
@@ -219,12 +223,12 @@
     <ChartFrame title={variable === 'temp' ? 'Temperature (F), daily' : 'Precipitation (in), daily'} {provenance}>
       <DayStrip {width} cells={dayStrip} />
       {#if legendHeight > 0}
-        <svg class="chart-svg plot legend-row" {width} height={legendHeight} aria-hidden="true">
-          <ChartLegend items={legendItems} x={M.l} y={0} width={legendWidth} testid="legend-daily" />
+        <svg class="chart-svg plot legend-row forecast-daily" {width} height={legendHeight}>
+          <ChartLegend items={legendItems} x={M.l} y={0} width={legendWidth} name="daily" {hidden} {scope} />
         </svg>
       {/if}
       <svg
-        class="chart-svg plot"
+        class="chart-svg plot forecast-daily"
         {width}
         height={DAILY_HEIGHT}
         role="slider"
@@ -244,10 +248,10 @@
           <text x={sc.x(0) - 8} y={ys(t) + 4} text-anchor="end">{t}</text>
         {/each}
         {#each xTicks as t (t.x)}<text x={xs(t.x)} y={DAILY_HEIGHT - 8} text-anchor="middle">{t.label}</text>{/each}
-        {#each layers as l, i (i)}<path class={l.cls} d={l.d} />{/each}
+        {#each visibleRows(layers, hidden, scope) as l, i (i)}<path class={l.cls} d={l.d} />{/each}
         {#each dailyPrecipBars as b, i (i)}
-          {#if b.lo !== null && b.hi !== null}<line class="bar-range" x1={b.x} x2={b.x} y1={ys(b.lo)} y2={ys(b.hi)} />{/if}
-          {#if b.mid !== null}<circle class="marker" cx={b.x} cy={ys(b.mid)} r="3" />{/if}
+          {#if b.lo !== null && b.hi !== null && !hidden.has(`${scope}bar-range`)}<line class="bar-range" x1={b.x} x2={b.x} y1={ys(b.lo)} y2={ys(b.hi)} />{/if}
+          {#if b.mid !== null && !hidden.has(`${scope}line-median`)}<circle class="marker" cx={b.x} cy={ys(b.mid)} r="3" />{/if}
         {/each}
         {#each probs as p, i (i)}
           {#if p !== null}<text x={xs(i)} y={DAILY_HEIGHT - 22} text-anchor="middle">{Math.round(p)}%</text>{/if}

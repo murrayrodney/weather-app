@@ -210,12 +210,13 @@ test('mocked: compact dashboard row: a temperature-only tooltip with forecast, e
   await setup(page, fx.ytdFull());
   await page.goto('/');
   const row = page.getByTestId('forecast-row').first();
-  const slider = row.getByTestId('panel-stack');
+  const slider = row.getByRole('slider');
+  const plot = row.getByTestId('panel-stack'); // the pointer handlers are on the svg
   const tip = row.getByTestId('tip-temperature');
   const labels = () => tip.locator('text.tip-label').allTextContents();
   await expect(row.locator('[data-testid^="tip-"]')).toHaveCount(0);
 
-  await slider.hover({ position: { x: 300, y: 60 } });
+  await plot.hover({ position: { x: 300, y: 60 } });
   await expect(tip).toBeVisible();
   // only the temperature panel has a tooltip in the compact row
   await expect(row.locator('[data-testid^="tip-"]')).toHaveCount(1);
@@ -224,8 +225,8 @@ test('mocked: compact dashboard row: a temperature-only tooltip with forecast, e
   const valueTemp = /Forecast (-?\d+) F/.exec((await slider.getAttribute('aria-valuetext')) ?? '')?.[1];
   expect(await tip.locator('text.tip-value').first().textContent()).toBe(`${valueTemp} F`);
 
-  const box = (await slider.boundingBox())!;
-  await slider.hover({ position: { x: box.width - 120, y: 60 } });
+  const box = (await plot.boundingBox())!;
+  await plot.hover({ position: { x: box.width - 120, y: 60 } });
   const cross = Number(await row.locator('line.crosshair').getAttribute('x1'));
   const tx = Number(/translate\(([-\d.]+) /.exec((await tip.getAttribute('transform')) ?? '')?.[1]);
   expect(tx).toBeLessThan(cross);

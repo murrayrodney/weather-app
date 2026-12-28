@@ -110,7 +110,7 @@ A few values only exist once a step creates them (`STATION_UUID`, the age recipi
 1. Create the `production` branch from `main`: `git fetch origin && git push origin origin/main:refs/heads/production`.
 2. Netlify: Add new site, Import an existing project, GitHub, pick this repo. Branch to deploy: `production`. Base directory: `web`. Leave the build command and publish directory alone (they come from `web/netlify.toml`). Deploy.
 3. Rename the site (Site configuration, Change site name) to a name you like.
-4. Site configuration, Build and deploy, Branches and deploy contexts: production branch `production`; **Branch deploys: None**; **Deploy Previews: every pull request against the repository**.
+4. Site configuration, Build and deploy, Branches and deploy contexts: production branch `production`; Deploy Previews **on**; Branch deploys: **Let me add individual branches**, add `main`. Netlify previews a pull request only if its base branch is the production branch or has branch deploys on ([docs](https://docs.netlify.com/deploy/deploy-types/deploy-previews/)); `web/netlify.toml` skips the builds of `main` itself.
 5. Same area, Post processing: turn **off** snippet injection, asset optimization (bundling and minify) and pretty URLs if shown. They break the strict content security policy.
 6. Leave auto publishing on. Create no build hook and no Netlify token.
 7. Put the site address (`https://<site-name>.netlify.app`, no trailing slash) in `ops/prod.env` as `SITE_ORIGIN`.

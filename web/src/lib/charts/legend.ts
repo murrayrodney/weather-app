@@ -52,3 +52,13 @@ export function legendLayout(items: LegendItem[], width: number): LegendLayout {
   const rows = items.length ? row + 1 : 0;
   return { placed, rows, height: rows * LEGEND_ROW };
 }
+
+/** The rows, or layers, whose series is not hidden. `scope` prefixes the class where one chart has several legends. */
+export function visibleRows<T extends { cls?: string }>(rows: T[], hidden: ReadonlySet<string>, scope = ''): T[] {
+  return rows.filter((r) => !r.cls || !hidden.has(scope + r.cls));
+}
+
+/** Hides a shown series, or shows a hidden one. */
+export function toggleSeries(hidden: Set<string>, key: string) {
+  if (!hidden.delete(key)) hidden.add(key);
+}

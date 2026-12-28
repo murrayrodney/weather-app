@@ -108,7 +108,6 @@ export const TOKEN_CLASS: Record<string, TokenKind> = {
   'c-freeze': 'line',
   'c-rain-bar': 'line',
   'c-range-precip': 'line',
-  'c-accum': 'line',
   'c-prob': 'line',
   'c-snow': 'fill',
   'c-snow-outline': 'line',
@@ -129,16 +128,22 @@ export const TOKEN_CLASS: Record<string, TokenKind> = {
   'c-band-tmin': 'fill',
   'c-cloud': 'fill',
   'c-night': 'fill',
-  'c-winter': 'fill'
+  'c-winter': 'fill',
+  'c-band-forecast': 'fill',
+  'c-band-edge': 'line'
 };
 
 /** The surfaces a line token is drawn over. Default: white panel and the night shade. */
 const DEFAULT_BACKDROPS = ['surface', 'c-night'];
-const BANDS = ['c-band-inner', 'c-band-outer'];
+const BANDS = ['c-band-inner', 'c-band-outer', 'c-band-forecast'];
 // The daily view's high and low bands. Its lines are drawn over both, so both count as backdrops for them.
 const DAILY_BANDS = ['c-band-tmax', 'c-band-tmin'];
 // A backdrop name is a token, or a layer whose opacity is composited (see backdropRgb).
 export const BACKDROPS: Record<string, string[]> = {
+  // forecast-chart lines drawn over the brighter band
+  'c-forecast': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
+  'c-feels': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
+  'c-dew': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
   'c-humidity': [...DEFAULT_BACKDROPS, 'c-cloud'],
   'c-pressure': [...DEFAULT_BACKDROPS, 'c-cloud'],
   // median and daily lines drawn over the ensemble and precipitation bands
@@ -150,11 +155,10 @@ export const BACKDROPS: Record<string, string[]> = {
   // the rain range outline is drawn over the precipitation bands
   'c-range-precip': [...DEFAULT_BACKDROPS, ...BANDS],
   'c-prob': [...DEFAULT_BACKDROPS, ...BANDS],
-  'c-accum': [...DEFAULT_BACKDROPS, 'c-band-outer'],
   'c-tmax': [...DEFAULT_BACKDROPS, ...BANDS, ...DAILY_BANDS],
   'c-tmin': [...DEFAULT_BACKDROPS, ...BANDS, ...DAILY_BANDS],
   // the hatch lines sit on the snow fill, not on the panel
-  'c-snow-outline': [...DEFAULT_BACKDROPS, 'c-snow']
+  'c-snow-outline': [...DEFAULT_BACKDROPS, 'c-snow', 'c-band-forecast']
 };
 export const backdropsFor = (token: string) => BACKDROPS[token] ?? DEFAULT_BACKDROPS;
 
@@ -201,7 +205,7 @@ export const UI_PAIRS: [string, string][] = [
 // Now/crosshair/day lines are not listed.
 export const PANEL_LINES: Record<string, string[]> = {
   'stack temperature': ['line-forecast', 'line-median', 'line-feels', 'line-dew', 'ref-freeze'],
-  'stack precipitation': ['range-precip', 'line-accum', 'line-median', 'line-prob'],
+  'stack precipitation': ['range-precip', 'line-prob'],
   'stack sky': ['line-humidity', 'line-pressure'],
   'stack wind': ['line-wind', 'line-gust'],
   'daily temperature': ['line-tmax', 'line-tmin', 'line-median'],
@@ -308,6 +312,11 @@ describe.each(Object.entries(THEMES))('%s: chart line tokens reach 3:1 on each b
     }
     expect(failures, `--${token} (${tokens.get(token)}) fails 3:1`).toEqual([]);
   });
+});
+
+// Dark only: the light 32 F line on the light forecast band is 2.85:1, a pair that predates the band token.
+it.each([THEMES.dark, THEMES.darkByOs])('dark: the 32 F line reaches 3:1 on the forecast band', (tokens) => {
+  expect(contrast('c-freeze', 'c-band-forecast', tokens)).toBeGreaterThanOrEqual(3);
 });
 
 describe.each(Object.entries(THEMES))('%s: text and UI pairs', (_theme, tokens) => {

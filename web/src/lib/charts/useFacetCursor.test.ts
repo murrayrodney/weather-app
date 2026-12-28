@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { useFacetCursor } from './useFacetCursor.svelte';
 
-// Seven panels in four columns (the 1200 px layout: 4 + 3) and eight lead slots, as the changes chart draws them.
-function make(panels = 7, leads = 8, cols = 4, rows = 2) {
+// Seven panels in three columns (rows of 3, 3 and 1) and eight lead slots, as the changes chart draws them.
+function make(panels = 7, leads = 8, cols = 3, rows = 3) {
   return useFacetCursor({ panels: () => panels, leads: () => leads, cols: () => cols, rows: () => rows });
 }
 
@@ -70,21 +70,21 @@ describe('useFacetCursor keys', () => {
   });
 
   it('Down and Up move one row of the grid (cols panels), and stop at the ends', () => {
-    const c = make(7, 8, 4);
+    const c = make();
     c.onkey(key('ArrowRight'));
     c.onkey(key('ArrowDown'));
-    expect(c.panel).toBe(4);
+    expect(c.panel).toBe(3);
     c.onkey(key('ArrowDown'));
     expect(c.panel).toBe(6);
     c.onkey(key('ArrowUp'));
-    expect(c.panel).toBe(2);
+    expect(c.panel).toBe(3);
     c.onkey(key('ArrowUp'));
     c.onkey(key('ArrowUp'));
     expect(c.panel).toBe(0);
   });
 
   it('with a single row, Down and Up step one panel, not to the ends', () => {
-    const c = make(7, 8, 7, 1);
+    const c = make(3, 8, 3, 1);
     c.onkey(key('ArrowRight'));
     c.onkey(key('ArrowDown'));
     expect(c.panel).toBe(1);
@@ -95,7 +95,7 @@ describe('useFacetCursor keys', () => {
   });
 
   it('PageDown and PageUp move one panel in reading order', () => {
-    const c = make(7, 8, 4);
+    const c = make();
     c.onkey(key('ArrowRight'));
     c.onkey(key('PageDown'));
     expect(c.panel).toBe(1);
@@ -105,7 +105,7 @@ describe('useFacetCursor keys', () => {
   });
 
   it('keeps the lead when a key moves the panel, and the panel when a key moves the lead', () => {
-    const c = make(7, 8, 4);
+    const c = make();
     c.onhover(5, 3);
     c.onkey(key('ArrowDown'));
     expect(c.lead).toBe(3);

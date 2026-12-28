@@ -1,11 +1,12 @@
 [build]
   command = "npm ci && npm run build && node scripts/check-build.mjs && node scripts/headers.mjs check && node scripts/check-bundle-secrets.mjs"
   publish = "build"
-  # Skip Dependabot deploy previews: exit 0 = skip the build, exit 1 = build.
+  # Skip Dependabot deploy previews and every branch deploy: exit 0 = skip the build, exit 1 = build.
+  # Branch deploys are enabled for `main` only because Netlify previews a pull request only if its base branch has them.
   # CONTEXT (production | deploy-preview | branch-deploy | dev) and HEAD (the head branch from the Git provider; for a
   # pull request, its source branch) are documented Netlify build variables (docs.netlify.com, Environment variables,
   # fetched 2026-10-17); ignore exit codes: 0 stops the build, 1 continues (docs.netlify.com, Ignore builds).
-  ignore = 'test "$CONTEXT" = deploy-preview && case "$HEAD" in dependabot/*) exit 0;; esac; exit 1'
+  ignore = 'case "$CONTEXT:$HEAD" in branch-deploy:*|deploy-preview:dependabot/*) exit 0;; esac; exit 1'
 
 [build.environment]
   NODE_VERSION = "26"
