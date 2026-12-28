@@ -6,8 +6,7 @@ import { legendLayout, LEGEND_ROW, type LegendItem } from './legend';
 
 const STACK_LEFT = 52; // room for y tick labels
 export const STACK_RIGHT = 16; // plot margin when no panel has a right-hand axis (dashboard rows)
-export const STACK_RIGHT_AXES = 192; // plot margin for up to three right-hand axes (total, percent, snow; or pressure)
-const RIGHT_COLUMN = 60; // x offset of each right-hand axis from the previous one
+export const STACK_RIGHT_AXIS = 48; // plot margin with a labelled right-hand axis (pressure)
 const STACK_TOP = 22; // room for the "Now" label above the first panel's header
 const HEAD_PAD = 8; // px under a panel's legend rows, above its plot (also holds the right-hand unit labels)
 const PANEL_GAP = 6; // px between one panel's plot and the next panel's header
@@ -17,10 +16,10 @@ export const STRIP_HEIGHT = 100; // day strip above the panels (date, icon, text
 /** The arrow that marks wind direction (drawn pointing up at the origin; the caller rotates it). Also the legend swatch. */
 export const WIND_ARROW = 'M0 -6L3.6 2H1.2V6H-1.2V2H-3.6Z';
 
-/** One right-hand y axis: its own domain (extended to round numbers) and unit label. */
+/** One right-hand y scale: its own domain (extended to round numbers). Labels are drawn only when it has a unit. */
 export interface AxisSpec {
   domain: [number, number];
-  unit: string;
+  unit?: string;
   digits?: number; // decimal places on the tick labels (default 0)
 }
 
@@ -29,12 +28,12 @@ export interface PanelSpec {
   height: number; // px
   domain: [number, number]; // y values; the scale is extended to round numbers
   unit: string; // shown inside the panel's top-left corner
-  right?: AxisSpec[]; // right-hand axes, first one nearest the plot
+  right?: AxisSpec[]; // right-hand scales; at most one is labelled
   legend: LegendItem[]; // the series this panel draws, in the header row(s) above its plot
 }
 
 interface RightAxisLayout {
-  unit: string;
+  unit?: string;
   digits: number;
   x: number; // x of the tick labels (start-anchored)
   y: (v: number) => number;
@@ -104,9 +103,9 @@ export function layoutStack(width: number, startMs: number, endMs: number, specs
     const top = head + rows * LEGEND_ROW + HEAD_PAD;
     const bottom = top + s.height;
     const y = scaleLinear().domain(s.domain).range([bottom, top]).nice();
-    const rightAxes: RightAxisLayout[] = (s.right ?? []).map((a, k) => {
+    const rightAxes: RightAxisLayout[] = (s.right ?? []).map((a) => {
       const ay = scaleLinear().domain(a.domain).range([bottom, top]).nice();
-      return { unit: a.unit, digits: a.digits ?? 0, x: right + 6 + k * RIGHT_COLUMN, y: (v: number) => ay(v), ticks: ay.ticks(5) };
+      return { unit: a.unit, digits: a.digits ?? 0, x: right + 6, y: (v: number) => ay(v), ticks: a.unit ? ay.ticks(5) : [] };
     });
     const panel: PanelLayout = {
       name: s.name,

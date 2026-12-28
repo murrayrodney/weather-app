@@ -30,7 +30,7 @@
   import PanelStack from './PanelStack.svelte';
   import type { LegendItem } from './legend';
   import { barPath, linePath, rangePath, ribbonPath } from './scales';
-  import { layoutStack, STACK_RIGHT, STACK_RIGHT_AXES, type AxisSpec, type Glyph, type Layer, type PanelSpec, type StripCell } from './stackLayout';
+  import { layoutStack, STACK_RIGHT, STACK_RIGHT_AXIS, type AxisSpec, type Glyph, type Layer, type PanelSpec, type StripCell } from './stackLayout';
   import { useCrosshair } from './useCrosshair.svelte';
   import { fmtRange, fmtValue as val, tipHour, type TipBox, type TipRow } from './tooltip';
   import { hourTempRows } from './tipRows';
@@ -140,12 +140,10 @@
   const specs = $derived.by((): PanelSpec[] => {
     const out: PanelSpec[] = [{ name: 'temperature', height: compact ? 150 : 230, domain: tempDomain, unit: 'F', legend: tempLegend }];
     if (compact) return out;
-    // Precipitation panel: hourly liquid on the left; accumulated total, chance of precipitation and snow on the right.
-    const precipRight: AxisSpec[] = [
-      { domain: accumAxis, unit: 'Total (in)', digits: 2 },
-      { domain: [0, 100], unit: '%' }
-    ];
-    if (snowMax > 0) precipRight.push({ domain: [0, Math.max(snowMax * 1.1, 0.25)], unit: 'Snow (in)', digits: 2 });
+    // Precipitation panel: only the hourly axis is labelled. The accumulated total, chance of precipitation and snow have
+    // their own unlabelled scales; the tooltip gives their values.
+    const precipRight: AxisSpec[] = [{ domain: accumAxis }, { domain: [0, 100] }];
+    if (snowMax > 0) precipRight.push({ domain: [0, Math.max(snowMax * 1.1, 0.25)] });
     out.push({ name: 'precipitation', height: 150, domain: rainDomain, unit: 'Hourly (in)', right: precipRight, legend: precipLegend });
     out.push({
       name: 'sky',
@@ -159,7 +157,7 @@
     return out;
   });
 
-  const layout = $derived(layoutStack(width, startMs, endMs, specs, compact ? STACK_RIGHT : STACK_RIGHT_AXES));
+  const layout = $derived(layoutStack(width, startMs, endMs, specs, compact ? STACK_RIGHT : STACK_RIGHT_AXIS));
   const xAt = (i: number) => layout.x(tms[i]);
   const barHalf = $derived(Math.max(0.5, (layout.x(startMs + HOUR_MS) - layout.x(startMs)) * 0.35));
 
@@ -190,7 +188,7 @@
     if (accum) out.push({ cls: 'band-accum', d: ribbonPath(accum.lower, accum.upper, xAt, p.right[0].y) });
     if (ens) out.push({ cls: 'range-precip', d: rangePath(lineFrom(ens.precip_in.p10), lineFrom(ens.precip_in.p90), xAt, p.y) });
     if (det) out.push({ cls: 'bar-precip', d: barPath(rainIn, xAt, p.y, barHalf) });
-    // Right-hand axes: [0] accumulated total, [1] chance of precipitation, [2] snow (only when there is snowfall).
+    // Unlabelled scales: [0] accumulated total, [1] chance of precipitation, [2] snow (only when there is snowfall).
     const yTotal = p.right[0].y;
     if (det && p.right[2]) out.push({ cls: 'bar-snow', d: barPath(det.snow_in, xAt, p.right[2].y, barHalf), hatch: true });
     if (accum) out.push({ cls: 'line-median', d: linePath(accum.median, xAt, yTotal) });

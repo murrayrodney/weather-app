@@ -94,22 +94,21 @@ test('mocked: four panels (temperature, precipitation, sky, wind) with the preci
   await expect(stack.locator('path.wind-arrow')).toHaveCount(57);
   // model ranges: temperature and rain only (the one ribbon above is temperature)
   await expect(stack.locator('path.band-outer')).toHaveCount(1);
-  // the fixture has no snowfall, so there is no snow axis
-  await expect(stack.locator('text.panel-unit', { hasText: 'Snow (in)' })).toHaveCount(0);
+  // the fixture has no snowfall
   await expect(stack.locator('path.bar-snow')).toHaveCount(0);
-  // separate labelled axes: hourly liquid on the left, the accumulated total on its own right-hand axis
+  // one unit label per panel (F, Hourly (in), %, mph) plus inHg: the total, chance and snow scales are not labelled
   await expect(stack.locator('text.panel-unit', { hasText: 'Hourly (in)' })).toHaveCount(1);
-  await expect(stack.locator('text.panel-unit', { hasText: 'Total (in)' })).toHaveCount(1);
+  await expect(stack.locator('text.panel-unit')).toHaveCount(5);
 });
 
-test('mocked: a snow axis and snow bars appear only when the window has snowfall', async ({ page }) => {
+test('mocked: snow bars appear only when the window has snowfall', async ({ page }) => {
   const f = fx.forecast();
   f.deterministic!.hourly.snow_in = f.deterministic!.hourly.snow_in.map((_, i) => (i % 24 === 5 ? 0.4 : 0));
   f.deterministic!.daily[0].snow_in = 0.4;
   await setup(page, { forecast: f });
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
-  await expect(stack.locator('text.panel-unit', { hasText: 'Snow (in)' })).toHaveCount(1);
+  await expect(stack.locator('text.panel-unit')).toHaveCount(5); // no snow scale labels
   await expect(stack.locator('path.bar-snow')).toHaveCount(1);
   // the day strip shows the day's snow total only where it is above zero
   await expect(stack.getByTestId('day-strip').locator('text.day-snow')).toHaveCount(1);

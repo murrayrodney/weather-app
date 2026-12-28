@@ -117,7 +117,7 @@
         {#each a.ticks as t (t)}
           <text class="tick-y" x={a.x} y={a.y(t) + 4}>{t.toFixed(a.digits)}</text>
         {/each}
-        <text class="panel-unit" x={a.x} y={p.top - 7}>{a.unit}</text>
+        {#if a.unit}<text class="panel-unit" x={a.x} y={p.top - 7}>{a.unit}</text>{/if}
       {/each}
       <text class="panel-unit" x={layout.left + 8} y={p.top + 15}>{p.unit}</text>
       <rect class="panel-frame" x={layout.left} y={p.top} width={layout.right - layout.left} height={p.bottom - p.top} />
