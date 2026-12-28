@@ -108,7 +108,6 @@ export const TOKEN_CLASS: Record<string, TokenKind> = {
   'c-freeze': 'line',
   'c-rain-bar': 'line',
   'c-range-precip': 'line',
-  'c-accum': 'line',
   'c-prob': 'line',
   'c-snow': 'fill',
   'c-snow-outline': 'line',
@@ -156,7 +155,6 @@ export const BACKDROPS: Record<string, string[]> = {
   // the rain range outline is drawn over the precipitation bands
   'c-range-precip': [...DEFAULT_BACKDROPS, ...BANDS],
   'c-prob': [...DEFAULT_BACKDROPS, ...BANDS],
-  'c-accum': [...DEFAULT_BACKDROPS, 'c-band-outer', 'c-band-forecast'],
   'c-tmax': [...DEFAULT_BACKDROPS, ...BANDS, ...DAILY_BANDS],
   'c-tmin': [...DEFAULT_BACKDROPS, ...BANDS, ...DAILY_BANDS],
   // the hatch lines sit on the snow fill, not on the panel
@@ -207,7 +205,7 @@ export const UI_PAIRS: [string, string][] = [
 // Now/crosshair/day lines are not listed.
 export const PANEL_LINES: Record<string, string[]> = {
   'stack temperature': ['line-forecast', 'line-median', 'line-feels', 'line-dew', 'ref-freeze'],
-  'stack precipitation': ['range-precip', 'line-accum', 'line-median', 'line-prob'],
+  'stack precipitation': ['range-precip', 'line-prob'],
   'stack sky': ['line-humidity', 'line-pressure'],
   'stack wind': ['line-wind', 'line-gust'],
   'daily temperature': ['line-tmax', 'line-tmin', 'line-median'],

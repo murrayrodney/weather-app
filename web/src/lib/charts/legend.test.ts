@@ -18,7 +18,7 @@ describe('legendLayout', () => {
   });
 
   it('wraps an item that does not fit to a second row, starting again at x = 0', () => {
-    const items = [item('Accumulated range'), item('Chance of precipitation'), item('Snow')];
+    const items = [item('Precipitation range'), item('Chance of precipitation'), item('Snow')];
     // The first two do not share a row at this width; "Snow" follows the second one only if it fits there.
     const width = itemWidth(items[0]) + 10;
     const l = legendLayout(items, width);

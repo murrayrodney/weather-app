@@ -19,7 +19,6 @@ import {
   pageCount,
   pageStart,
   spreadAcrossLeads,
-  accumDomain,
   hourlyRainDomain,
   niceRange,
   temperatureDomain,
@@ -250,23 +249,14 @@ describe('proposal 07 phase 4: paging, slices, wind arrows, axis extents', () =>
     expect(pageStart(5, 100, 168)).toBe(0);
   });
 
-  it('a later window slices every series, accumulated totals included, from the same instants', () => {
+  it('a later window slices every series from the same instants', () => {
     const f = forecast();
     const d = f.deterministic!.hourly;
     const w = hourlyWindow(f, FORECAST_HOURLY_DAYS, 24);
     expect(w.time).toEqual(d.time.slice(24, 24 + 168));
-    expect(w.deterministic!.precip_accum_in).toEqual(d.precip_accum_in.slice(24, 192));
+    expect(w.deterministic!.precip_in).toEqual(d.precip_in.slice(24, 192));
     expect(w.deterministic!.wind_dir_deg).toEqual(d.wind_dir_deg.slice(24, 192));
-    expect(w.ensemble!.precip_accum_in.p50).toEqual(f.ensemble!.hourly.precip_accum_in.p50.slice(24, 192));
     expect(w.ensemble!.precip_in.p90).toEqual(f.ensemble!.hourly.precip_in.p90.slice(24, 192));
-  });
-
-  it('keeps null accumulated steps (before "now") as null in the slice', () => {
-    const f = forecast();
-    f.deterministic!.hourly.precip_accum_in = f.deterministic!.hourly.precip_accum_in.map((v, i) => (i < 10 ? null : v));
-    const w = hourlyWindow(f, FORECAST_HOURLY_DAYS, 0);
-    expect(w.deterministic!.precip_accum_in.slice(0, 10)).toEqual(Array(10).fill(null));
-    expect(w.deterministic!.precip_accum_in[10]).toBe(f.deterministic!.hourly.precip_accum_in[10]);
   });
 
   it('arrowIndexes picks local hours divisible by 3 in the station zone, skipping unknown directions', () => {
@@ -305,14 +295,11 @@ describe('axis domains (proposal 07 phase 4 review)', () => {
     expect(niceRange(31.9, 33, 5)).toEqual([30, 35]);
   });
 
-  it('the hourly rain axis comes from the hourly values, so the bars are not flattened by the accumulated total', () => {
-    const w = hourlyWindow(forecast(), FORECAST_HOURLY_DAYS * 2);
-    const rain = hourlyRainDomain(w);
-    const total = accumDomain(w);
-    // fixture: hourly rain never above 0.04 in; the accumulated ensemble p90 passes 3 in
+  it('the hourly rain axis starts at zero and is fitted to the hourly values', () => {
+    const rain = hourlyRainDomain(hourlyWindow(forecast(), FORECAST_HOURLY_DAYS * 2));
+    // fixture: hourly rain never above 0.04 in
     expect(rain[0]).toBe(0);
     expect(rain[1]).toBeLessThan(0.5);
-    expect(total[1]).toBeGreaterThan(3);
   });
 
   it('the temperature axis covers the data and the 32 F reference, rounded to 5 F, with no forced zero', () => {

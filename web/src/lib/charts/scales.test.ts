@@ -20,6 +20,9 @@ describe('barPath and rangePath (proposal 07 phase 4)', () => {
   it('draws one bar per positive step and skips nulls and zeros', () => {
     expect(barPath([null, 0, 2, 5], x, y, 2)).toBe('M18 100V98H22V100ZM28 100V95H32V100Z');
   });
+  it('stacks a bar on its base value, a null base being zero', () => {
+    expect(barPath([2, 5, null], x, y, 2, [3, null, 1])).toBe('M-2 97V95H2V97ZM8 100V95H12V100Z');
+  });
   it('draws a vertical range only where both bounds are known', () => {
     const lower = [{ x: 0, y: 1 }, null, { x: 2, y: 3 }];
     const upper = [{ x: 0, y: 4 }, { x: 1, y: 9 }, null];

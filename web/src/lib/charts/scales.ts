@@ -40,14 +40,18 @@ export function rangePath(lower: (Pt | null)[], upper: (Pt | null)[], x: Scale, 
   return d;
 }
 
-/** Vertical bars from zero up to each value, `half` px either side of the step's x. Null, zero and negative steps are skipped. */
-export function barPath(vals: (number | null)[], x: Scale, y: Scale, half: number): string {
-  const base = y(0);
+/**
+ * Vertical bars `half` px either side of the step's x, each `value` tall from zero, or from that step's `bases` value
+ * (a null base is zero) when stacking. Null, zero and negative values are skipped.
+ */
+export function barPath(vals: (number | null)[], x: Scale, y: Scale, half: number, bases: (number | null)[] = []): string {
   let d = '';
   vals.forEach((v, i) => {
     if (v === null || !(v > 0)) return;
+    const from = bases[i] ?? 0;
+    const base = y(from);
     const cx = x(i);
-    d += `M${cx - half} ${base}V${y(v)}H${cx + half}V${base}Z`;
+    d += `M${cx - half} ${base}V${y(from + v)}H${cx + half}V${base}Z`;
   });
   return d;
 }

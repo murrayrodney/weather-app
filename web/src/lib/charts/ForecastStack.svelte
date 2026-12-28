@@ -11,12 +11,12 @@
     hourlyWindow,
     iconFor,
     lineFrom,
+    meltedSnow,
     midnightIndexes,
     nowX,
     pageCount,
     pageStart,
     rainOnly,
-    accumDomain,
     hourlyRainDomain,
     sliceHourly,
     temperatureDomain,
@@ -30,7 +30,7 @@
   import PanelStack from './PanelStack.svelte';
   import type { LegendItem } from './legend';
   import { barPath, linePath, rangePath, ribbonPath } from './scales';
-  import { layoutStack, STACK_RIGHT, STACK_RIGHT_AXIS, type AxisSpec, type Glyph, type Layer, type PanelSpec, type StripCell } from './stackLayout';
+  import { layoutStack, STACK_RIGHT, STACK_RIGHT_AXIS, type Glyph, type Layer, type PanelSpec, type StripCell } from './stackLayout';
   import { useCrosshair } from './useCrosshair.svelte';
   import { fmtRange, fmtValue as val, tipHour, type TipBox, type TipRow } from './tooltip';
   import { hourTempRows } from './tipRows';
@@ -72,11 +72,7 @@
   const rainIn = $derived(det ? det.precip_in.map((p, i) => rainOnly(p, det.snow_in[i])) : []);
   const tempDomain = $derived(temperatureDomain(span));
   const rainDomain = $derived(hourlyRainDomain(span));
-  const accumAxis = $derived(accumDomain(span));
-  const snowMax = $derived.by(() => {
-    const e = span.deterministic ? valueExtent([span.deterministic.snow_in]) : null;
-    return e ? e[1] : 0;
-  });
+  const hasSnow = $derived((span.deterministic?.snow_in ?? []).some((v) => (v ?? 0) > 0));
   const pressureDomain = $derived.by((): [number, number] => {
     const e = span.deterministic ? valueExtent([span.deterministic.pressure_inhg]) : null;
     return e ? [e[0] - 0.05, e[1] + 0.05] : [29.8, 30.2];
@@ -108,14 +104,7 @@
   const precipLegend = $derived.by((): LegendItem[] => [
     ...(ens ? [{ label: 'Precipitation range', mark: 'line' as const, cls: 'range-precip' }] : []),
     ...(det ? [{ label: 'Hourly rain', mark: 'bar' as const, cls: 'bar-precip' }] : []),
-    ...(det && snowMax > 0 ? [{ label: 'Snow', mark: 'hatch' as const, cls: 'bar-snow' }] : []),
-    ...(det ? [{ label: 'Accumulated', mark: 'line' as const, cls: 'line-accum' }] : []),
-    ...(ens
-      ? [
-          { label: 'Accumulated range', mark: 'band' as const, cls: 'band-accum' },
-          { label: 'Ensemble median', mark: 'line' as const, cls: 'line-median' }
-        ]
-      : []),
+    ...(hasSnow ? [{ label: 'Snow (melted)', mark: 'hatch' as const, cls: 'bar-snow' }] : []),
     ...(det ? [{ label: 'Chance of precipitation', mark: 'line' as const, cls: 'line-prob' }] : [])
   ]);
   const skyLegend = $derived.by((): LegendItem[] =>
@@ -140,17 +129,20 @@
   const specs = $derived.by((): PanelSpec[] => {
     const out: PanelSpec[] = [{ name: 'temperature', height: compact ? 150 : 230, domain: tempDomain, unit: 'F', legend: tempLegend }];
     if (compact) return out;
-    // Precipitation panel: only the hourly axis is labelled. The accumulated total, chance of precipitation and snow have
-    // their own unlabelled scales; the tooltip gives their values.
-    const precipRight: AxisSpec[] = [{ domain: accumAxis }, { domain: [0, 100] }];
-    if (snowMax > 0) precipRight.push({ domain: [0, Math.max(snowMax * 1.1, 0.25)] });
-    out.push({ name: 'precipitation', height: 150, domain: rainDomain, unit: 'Hourly (in)', right: precipRight, legend: precipLegend });
+    out.push({
+      name: 'precipitation',
+      height: 150,
+      domain: rainDomain,
+      unit: 'Hourly (in)',
+      right: det ? { domain: [0, 100], unit: '%' } : undefined, // chance of precipitation
+      legend: precipLegend
+    });
     out.push({
       name: 'sky',
       height: 150,
       domain: [0, 100],
       unit: '%',
-      right: [{ domain: pressureDomain, unit: 'inHg', digits: 2 }],
+      right: det ? { domain: pressureDomain, unit: 'inHg', digits: 2 } : undefined,
       legend: skyLegend
     });
     out.push({ name: 'wind', height: 130, domain: windDomain, unit: 'mph', legend: windLegend });
@@ -183,18 +175,12 @@
     if (compact) return [];
     const p = layout.panels[1];
     const out: Layer[] = [];
-    // The accumulated band goes first, so it does not paint over the rain bars and range marks.
-    const accum = ens ? forecastBand(ens.precip_accum_in) : null;
-    if (accum) out.push({ cls: 'band-accum', d: ribbonPath(accum.lower, accum.upper, xAt, p.right[0].y) });
     if (ens) out.push({ cls: 'range-precip', d: rangePath(lineFrom(ens.precip_in.p10), lineFrom(ens.precip_in.p90), xAt, p.y) });
-    if (det) out.push({ cls: 'bar-precip', d: barPath(rainIn, xAt, p.y, barHalf) });
-    // Unlabelled scales: [0] accumulated total, [1] chance of precipitation, [2] snow (only when there is snowfall).
-    const yTotal = p.right[0].y;
-    if (det && p.right[2]) out.push({ cls: 'bar-snow', d: barPath(det.snow_in, xAt, p.right[2].y, barHalf), hatch: true });
-    if (accum) out.push({ cls: 'line-median', d: linePath(accum.median, xAt, yTotal) });
     if (det) {
-      out.push({ cls: 'line-accum', d: linePath(lineFrom(det.precip_accum_in), xAt, yTotal) });
-      out.push({ cls: 'line-prob', d: linePath(lineFrom(det.prob_precip), xAt, p.right[1].y) });
+      out.push({ cls: 'bar-precip', d: barPath(rainIn, xAt, p.y, barHalf) });
+      // Snow, as its liquid, stacked on the rain.
+      if (hasSnow) out.push({ cls: 'bar-snow', d: barPath(det.snow_in.map(meltedSnow), xAt, p.y, barHalf, rainIn), hatch: true });
+      out.push({ cls: 'line-prob', d: linePath(lineFrom(det.prob_precip), xAt, p.right!.y) });
     }
     return out;
   });
@@ -206,7 +192,7 @@
     return [
       { cls: 'area-cloud', d: ribbonPath(zero, lineFrom(det.cloud_pct), xAt, p.y) },
       { cls: 'line-humidity', d: linePath(lineFrom(det.humidity_pct), xAt, p.y) },
-      { cls: 'line-pressure', d: linePath(lineFrom(det.pressure_inhg), xAt, p.right[0].y) }
+      { cls: 'line-pressure', d: linePath(lineFrom(det.pressure_inhg), xAt, p.right!.y) }
     ];
   });
 
@@ -290,20 +276,12 @@
     if (ens) {
       rain.push({ label: 'Precipitation range', value: fmtRange(ens.precip_in.p10[i], ens.precip_in.p90[i], 2, ' in'), mark: 'line', cls: 'range-precip' });
     }
-    rain.push({ label: 'Accumulated', value: val(det.precip_accum_in[i], 2, ' in'), mark: 'line', cls: 'line-accum' });
-    if (ens) {
-      rain.push(
-        {
-          label: 'Accumulated range',
-          value: fmtRange(ens.precip_accum_in.p10[i], ens.precip_accum_in.p90[i], 2, ' in'),
-          mark: 'band',
-          cls: 'band-accum'
-        },
-        { label: 'Ensemble median', value: val(ens.precip_accum_in.p50[i], 2, ' in'), mark: 'line', cls: 'line-median' }
-      );
-    }
     rain.push({ label: 'Chance of precipitation', value: val(det.prob_precip[i], 0, '%'), mark: 'line', cls: 'line-prob' });
-    if (snowMax > 0) rain.push({ label: 'Snow', value: val(det.snow_in[i], 2, ' in'), mark: 'hatch', cls: 'bar-snow' });
+    if (hasSnow) {
+      const snow = det.snow_in[i];
+      const melted = (snow ?? 0) > 0 ? ` (${meltedSnow(snow).toFixed(2)} melted)` : '';
+      rain.push({ label: 'Snow (melted)', value: val(snow, 2, ' in') + melted, mark: 'hatch', cls: 'bar-snow' });
+    }
 
     const sky: TipRow[] = [
       { label: 'Cloud cover', value: val(det.cloud_pct[i], 0, '%'), mark: 'area', cls: 'area-cloud' },

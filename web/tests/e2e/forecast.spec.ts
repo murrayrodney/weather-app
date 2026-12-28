@@ -31,6 +31,33 @@ async function setup(page: Page, opts: { forecast?: unknown; forecastStatus?: nu
   return hits;
 }
 
+/** The unit and tick labels right of panel `i`'s frame (its right-hand scale), as drawn text. */
+async function rightLabels(stack: Locator, i: number): Promise<{ units: string[]; ticks: string[] }> {
+  return stack.getByTestId('panel-stack').evaluate((svg, i) => {
+    const frame = svg.querySelectorAll('rect.panel-frame')[i];
+    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((a) => Number(frame.getAttribute(a)));
+    const texts = (cls: string, from: number, to: number) =>
+      [...svg.querySelectorAll(cls)]
+        .filter((t) => Number(t.getAttribute('x')) > x + w && Number(t.getAttribute('y')) > from && Number(t.getAttribute('y')) <= to)
+        .map((t) => t.textContent ?? '');
+    return { units: texts('text.panel-unit', y - 30, y + h), ticks: texts('text.tick-y', y, y + h + 4) };
+  }, i);
+}
+
+/** No unit label's box touches a tick label's box (in its own panel or the one above). */
+async function expectNoLabelOverlap(stack: Locator) {
+  const hits = await stack.getByTestId('panel-stack').evaluate((svg) => {
+    const boxes = (cls: string) => [...svg.querySelectorAll(cls)].map((t) => ({ text: t.textContent, r: t.getBoundingClientRect() }));
+    const ticks = boxes('text.tick-y');
+    return boxes('text.panel-unit').flatMap((u) =>
+      ticks
+        .filter((t) => u.r.left < t.r.right && t.r.left < u.r.right && u.r.top < t.r.bottom && t.r.top < u.r.bottom)
+        .map((t) => `${u.text} / ${t.text}`)
+    );
+  });
+  expect(hits).toEqual([]);
+}
+
 test('mocked: /forecast redirects to the station forecast anchor; sections run forecast, changes, then Rain and GDD; no Forecast button', async ({ page }) => {
   await setup(page);
   await page.goto(`/stations/${ID}/forecast`);
@@ -53,8 +80,7 @@ test('mocked: hourly stack draws the temperature panel, band, median, feels-like
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
   await expect(stack.getByTestId('panel-stack').locator('path.line-forecast')).toBeVisible();
-  // temperature median, plus the accumulated-precipitation ensemble median in the precipitation panel
-  await expect(stack.locator('path.line-median')).toHaveCount(2);
+  await expect(stack.locator('path.line-median')).toHaveCount(1); // temperature only
   await expect(stack.locator('path.band-outer')).toHaveCount(1);
   await expect(stack.locator('path.line-feels')).toHaveCount(1);
   await expect(stack.locator('path.line-dew')).toHaveCount(1);
@@ -75,12 +101,21 @@ test('mocked: four panels (temperature, precipitation, sky, wind) with the preci
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
   await expect(stack.locator('rect.panel-frame')).toHaveCount(4);
-  // precipitation: hourly bars, ensemble hourly range, accumulated total with its band and median, chance of precipitation
+  // precipitation: hourly bars, ensemble hourly range, chance of precipitation; no running totals
   await expect(stack.locator('path.bar-precip')).toHaveCount(1);
   await expect(stack.locator('path.range-precip')).toHaveCount(1);
-  await expect(stack.locator('path.line-accum')).toHaveCount(1);
-  await expect(stack.locator('path.band-accum')).toHaveCount(1);
   await expect(stack.locator('path.line-prob')).toHaveCount(1);
+  await expect(stack.locator('path.line-accum, path.band-accum')).toHaveCount(0);
+  await expect(stack.getByTestId('legend-precipitation').locator('text.legend-label')).toHaveText([
+    'Precipitation range',
+    'Hourly rain',
+    'Chance of precipitation'
+  ]);
+  // exactly one right-hand scale on the precipitation panel: chance, 0 to 100 %
+  const scale = await rightLabels(stack, 1);
+  expect(scale.units).toEqual(['%']);
+  expect(scale.ticks).toEqual(['0', '20', '40', '60', '80', '100']);
+  await expectNoLabelOverlap(stack);
   // sky: cloud area, humidity, pressure on the right-hand inHg axis
   await expect(stack.locator('path.area-cloud')).toHaveCount(1);
   await expect(stack.locator('path.line-humidity')).toHaveCount(1);
@@ -96,9 +131,9 @@ test('mocked: four panels (temperature, precipitation, sky, wind) with the preci
   await expect(stack.locator('path.band-outer')).toHaveCount(1);
   // the fixture has no snowfall
   await expect(stack.locator('path.bar-snow')).toHaveCount(0);
-  // one unit label per panel (F, Hourly (in), %, mph) plus inHg: the total, chance and snow scales are not labelled
+  // one unit label per panel (F, Hourly (in), %, mph) plus the right-hand % (chance) and inHg
   await expect(stack.locator('text.panel-unit', { hasText: 'Hourly (in)' })).toHaveCount(1);
-  await expect(stack.locator('text.panel-unit')).toHaveCount(5);
+  await expect(stack.locator('text.panel-unit')).toHaveCount(6);
 });
 
 test('mocked: snow bars appear only when the window has snowfall', async ({ page }) => {
@@ -108,8 +143,9 @@ test('mocked: snow bars appear only when the window has snowfall', async ({ page
   await setup(page, { forecast: f });
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
-  await expect(stack.locator('text.panel-unit')).toHaveCount(5); // no snow scale labels
+  await expect(stack.locator('text.panel-unit')).toHaveCount(6); // no snow scale: melted snow reads on the inches axis
   await expect(stack.locator('path.bar-snow')).toHaveCount(1);
+  await expect(stack.getByTestId('legend-precipitation').getByRole('button', { name: 'Snow (melted) series' })).toHaveCount(1);
   // the day strip shows the day's snow total only where it is above zero
   await expect(stack.getByTestId('day-strip').locator('text.day-snow')).toHaveCount(1);
   await expect(stack.getByTestId('day-strip').locator('text.day-snow')).toHaveText('snow 0.40 in');
@@ -138,7 +174,7 @@ test('mocked: each panel legend draws the series that panel draws, with the seri
   // the default fixture has no snowfall, so there is no snow swatch
   const precip = stack.getByTestId('legend-precipitation');
   await expect(precip.locator('.bar-snow')).toHaveCount(0);
-  for (const cls of ['bar-precip', 'range-precip', 'line-accum', 'band-accum', 'line-median', 'line-prob']) {
+  for (const cls of ['bar-precip', 'range-precip', 'line-prob']) {
     await expect(precip.locator(`.${cls}`), cls).toHaveCount(1);
   }
   await expect(stack.getByTestId('legend-sky').locator('.area-cloud, .line-humidity, .line-pressure')).toHaveCount(3);
@@ -222,6 +258,11 @@ test('mocked: hover and arrow keys read the values at an hour across the stack; 
   await expect(slider).toHaveAttribute('aria-valuetext', /Forecast 64 F/);
   // every panel's values for the hovered hour
   await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.00 in, .*Chance of precipitation 20%/);
+  await expect(stack.getByTestId('tip-precipitation').locator('text.tip-label')).toHaveText([
+    'Hourly rain',
+    'Precipitation range',
+    'Chance of precipitation'
+  ]);
   await expect(slider).toHaveAttribute('aria-valuetext', /Cloud cover [^,]+, Humidity [^,]+, Pressure [\d.]+ inHg/);
   await expect(slider).toHaveAttribute('aria-valuetext', /Wind speed [^,]+, Gusts [^,]+, Wind from [NESW]{1,3}/);
   // no visible text: the readout lines are gone, and so is the pointer hint
@@ -286,7 +327,7 @@ test('mocked: each stack panel has its own tooltip for the hovered hour; arrows 
   const mid = await crossX();
   for (const p of panels) expect(await tipX(p)).toBeGreaterThan(mid);
 
-  // a pointer near the right edge of the plot (the axis labels sit in the last 192 px) flips every box to the left
+  // a pointer near the right edge of the plot (the right-hand axis labels take the last 48 px) flips every box to the left
   const box = (await plot.boundingBox())!;
   await plot.hover({ position: { x: box.width - 200, y: 120 } });
   const edge = await crossX();
@@ -540,6 +581,15 @@ test('mocked: a tooltip near the right edge of its panel flips inside it', async
   await expect(tip).toHaveCount(0);
 });
 
+test('mocked: without the single-model forecast there are no right-hand scales and no labels collide', async ({ page }) => {
+  await setup(page, { forecast: fx.forecast({ deterministic: null }) });
+  await page.goto(`/stations/${ID}`);
+  const stack = page.getByTestId('forecast-stack');
+  await expect(stack.locator('path.range-precip')).toHaveCount(1);
+  await expectNoLabelOverlap(stack);
+  for (const panel of [1, 2]) expect(await rightLabels(stack, panel)).toEqual({ units: [], ticks: [] });
+});
+
 test('mocked: ensemble null hides ribbons; stale shows the saved-at line', async ({ page }) => {
   await setup(page, { forecast: fx.forecast({ ensemble: null, stale: true }) });
   await page.goto(`/stations/${ID}`);
@@ -677,20 +727,17 @@ test('mocked: clicking a stack legend item hides that series and its tooltip row
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
   const temp = stack.getByTestId('legend-temperature');
-  const precip = stack.getByTestId('legend-precipitation');
   const item = series(temp, 'Ensemble median');
   await expect(stack.locator('text.tick-y').first()).toBeAttached();
   const ticks = await stack.locator('text.tick-y').allTextContents();
   const before = (await item.boundingBox())!;
-  await expect(stack.locator('path.line-median')).toHaveCount(2);
+  await expect(stack.locator('path.line-median')).toHaveCount(1);
 
   await item.click();
   await expect(item).toHaveAttribute('aria-pressed', 'false');
   expect(await item.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.45');
   expect(await item.locator('text').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
-  // only the temperature panel's median goes; the accumulated-precipitation median stays
-  await expect(stack.locator('path.line-median')).toHaveCount(1);
-  await expect(series(precip, 'Ensemble median')).toHaveAttribute('aria-pressed', 'true');
+  await expect(stack.locator('path.line-median')).toHaveCount(0);
   expect(await stack.locator('text.tick-y').allTextContents()).toEqual(ticks);
   expect((await item.boundingBox())!.x).toBe(before.x);
 
@@ -698,12 +745,11 @@ test('mocked: clicking a stack legend item hides that series and its tooltip row
   await stack.getByTestId('panel-stack').hover({ position: { x: 300, y: 120 } });
   await expect(stack.getByTestId('tip-temperature')).not.toContainText('Ensemble median');
   await expect(stack.getByTestId('tip-temperature')).toContainText('Range p10-p90');
-  await expect(stack.getByTestId('tip-precipitation')).toContainText('Ensemble median');
-  expect((await stack.getByRole('slider').getAttribute('aria-valuetext'))!.match(/Ensemble median/g)).toHaveLength(1);
+  await expect(stack.getByRole('slider')).not.toHaveAttribute('aria-valuetext', /Ensemble median/);
 
   // the whole item is the target: a click on the swatch end shows it again
   await item.click({ position: { x: 4, y: 8 } });
-  await expect(stack.locator('path.line-median')).toHaveCount(2);
+  await expect(stack.locator('path.line-median')).toHaveCount(1);
 });
 
 test('mocked: legend items toggle with Enter and Space, show a focus ring, and leave the crosshair and the page alone', async ({ page }) => {
@@ -782,7 +828,7 @@ test('mocked: hiding the daily median takes the median lines and its tooltip row
   await expect(chart.locator('line.bar-range')).toHaveCount(0);
 });
 
-test('mocked: a mixed rain and snow hour draws and reads the rain without the melted snow; the accumulated band is underneath', async ({ page }) => {
+test('mocked: a mixed rain and snow hour stacks the melted snow on the rain; hiding either leaves the other where it was', async ({ page }) => {
   const f = fx.forecast();
   // hour 1: 0.10 in of precipitation, 0.35 in of it as snow (0.05 in of liquid); hour 2: the same total, all rain
   f.deterministic!.hourly.precip_in[1] = 0.1;
@@ -795,14 +841,30 @@ test('mocked: a mixed rain and snow hour draws and reads the rain without the me
   await slider.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.05 in, Precipitation range .*Snow 0\.35 in/);
-  // the band is the first of the precipitation series, so the bars and range marks are painted over it
-  const classes = await stack
-    .locator('path.band-accum, path.range-precip, path.bar-precip')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('class')!.split(' ')[0]));
-  expect(classes).toEqual(['band-accum', 'range-precip', 'bar-precip']);
-  // one "M x base V top H x V base Z" per bar, hours 0, 1 and 2 first: hour 1 is half as tall as the all-rain hour 2
-  const d = (await stack.locator('path.bar-precip').getAttribute('d'))!;
-  const heights = [...d.matchAll(/M\S+ ([\d.]+)V([\d.]+)/g)].map((m) => Number(m[1]) - Number(m[2]));
-  expect(heights[1] / heights[2]).toBeCloseTo(0.5);
+  await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.05 in, Precipitation range .*Snow \(melted\) 0\.35 in \(0\.05 melted\)/);
+  // one "M x base V top H x V base Z" per bar. Rain bars: hours 0, 1 and 2 first; the snow path has hour 1 only
+  const rain = stack.locator('path.bar-precip');
+  const snow = stack.locator('path.bar-snow');
+  const rainD = (await rain.getAttribute('d'))!;
+  const snowD = (await snow.getAttribute('d'))!;
+  const bars = (d: string) => [...d.matchAll(/M\S+ ([\d.]+)V([\d.]+)/g)].map((m) => ({ base: Number(m[1]), top: Number(m[2]) }));
+  const [, mixed, allRain] = bars(rainD);
+  expect(bars(snowD)).toHaveLength(1);
+  expect(bars(snowD)[0].base).toBeCloseTo(mixed.top); // on top of the rain
+  expect(bars(snowD)[0].top).toBeCloseTo(allRain.top); // rain plus melted snow is the hour's total
+
+  const legend = stack.getByTestId('legend-precipitation');
+  await series(legend, 'Hourly rain').click();
+  await expect(rain).toHaveCount(0);
+  await expect(snow).toHaveAttribute('d', snowD);
+  await series(legend, 'Hourly rain').click();
+  await series(legend, 'Snow (melted)').click();
+  await expect(snow).toHaveCount(0);
+  await expect(rain).toHaveAttribute('d', rainD);
+
+  // hour 2 has no snow, and reads the depth alone
+  await series(legend, 'Snow (melted)').click();
+  await slider.focus();
+  for (const key of ['Escape', 'ArrowRight', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
+  await expect(slider).toHaveAttribute('aria-valuetext', /Snow \(melted\) 0\.00 in\./);
 });

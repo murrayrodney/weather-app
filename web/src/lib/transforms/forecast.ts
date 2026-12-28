@@ -34,12 +34,14 @@ export function lineFrom(values: (number | null)[]): (Pt | null)[] {
   return values.map((v, i) => pt(v, i));
 }
 
-/**
- * The rain part of an hour's precipitation, which includes melted snow. Open-Meteo counts 7 cm of snow as 10 mm of
- * water, so 7 in of snow is 1 in of liquid.
- */
+/** The liquid in an hour's snowfall. Open-Meteo counts 7 cm of snow as 10 mm of water, so 7 in of snow is 1 in of liquid. */
+export function meltedSnow(snowIn: number | null): number {
+  return (snowIn ?? 0) / 7;
+}
+
+/** The rain part of an hour's precipitation, which includes melted snow. */
 export function rainOnly(precipIn: number | null, snowIn: number | null): number | null {
-  return precipIn === null ? null : Math.max(0, precipIn - (snowIn ?? 0) / 7);
+  return precipIn === null ? null : Math.max(0, precipIn - meltedSnow(snowIn));
 }
 
 /** The deterministic hourly series the stack draws (one array per series, aligned to `time`). */
@@ -49,7 +51,6 @@ interface HourlyDet {
   dew_point_f: (number | null)[];
   precip_in: (number | null)[];
   prob_precip: (number | null)[];
-  precip_accum_in: (number | null)[];
   cloud_pct: (number | null)[];
   humidity_pct: (number | null)[];
   pressure_inhg: (number | null)[];
@@ -62,7 +63,7 @@ interface HourlyDet {
 interface HourlyWindow {
   time: string[];
   deterministic: HourlyDet | null;
-  ensemble: { temperature_f: BandSeries; precip_in: BandSeries; precip_accum_in: BandSeries } | null;
+  ensemble: { temperature_f: BandSeries; precip_in: BandSeries } | null;
 }
 
 const HOURS_PER_DAY = 24;
@@ -88,7 +89,6 @@ export function hourlyWindow(f: Forecast, days: number, startIndex = 0): HourlyW
           dew_point_f: d.dew_point_f,
           precip_in: d.precip_in,
           prob_precip: d.prob_precip,
-          precip_accum_in: d.precip_accum_in,
           cloud_pct: d.cloud_pct,
           humidity_pct: d.humidity_pct,
           pressure_inhg: d.pressure_inhg,
@@ -98,7 +98,7 @@ export function hourlyWindow(f: Forecast, days: number, startIndex = 0): HourlyW
           snow_in: d.snow_in
         }
       : null,
-    ensemble: e ? { temperature_f: e.temperature_f, precip_in: e.precip_in, precip_accum_in: e.precip_accum_in } : null
+    ensemble: e ? { temperature_f: e.temperature_f, precip_in: e.precip_in } : null
   };
   return sliceHourly(full, startIndex, stop);
 }
@@ -118,7 +118,6 @@ export function sliceHourly(w: HourlyWindow, start: number, stop: number): Hourl
           dew_point_f: s(d.dew_point_f),
           precip_in: s(d.precip_in),
           prob_precip: s(d.prob_precip),
-          precip_accum_in: s(d.precip_accum_in),
           cloud_pct: s(d.cloud_pct),
           humidity_pct: s(d.humidity_pct),
           pressure_inhg: s(d.pressure_inhg),
@@ -128,7 +127,7 @@ export function sliceHourly(w: HourlyWindow, start: number, stop: number): Hourl
           snow_in: s(d.snow_in)
         }
       : null,
-    ensemble: e ? { temperature_f: b(e.temperature_f), precip_in: b(e.precip_in), precip_accum_in: b(e.precip_accum_in) } : null
+    ensemble: e ? { temperature_f: b(e.temperature_f), precip_in: b(e.precip_in) } : null
   };
 }
 
@@ -199,23 +198,11 @@ export function temperatureDomain(w: HourlyWindow): [number, number] {
   return niceRange(lo - 2, hi + 2, 5);
 }
 
-/**
- * Left axis for hourly liquid precipitation (bars and the hourly ensemble range). Built from the hourly values
- * only: the accumulated total has its own axis, so it cannot flatten the bars.
- */
+/** Left axis for hourly liquid precipitation (rain and melted snow bars, and the hourly ensemble range). */
 export function hourlyRainDomain(w: HourlyWindow): [number, number] {
   const s: (number | null)[][] = [];
   if (w.deterministic) s.push(w.deterministic.precip_in);
   if (w.ensemble) s.push(w.ensemble.precip_in.p90);
-  const hi = valueExtent(s)?.[1] ?? 0;
-  return [0, Math.max(hi * 1.1, 0.1)];
-}
-
-/** Right axis for the accumulated total since "now" (deterministic and ensemble p90), from zero. */
-export function accumDomain(w: HourlyWindow): [number, number] {
-  const s: (number | null)[][] = [];
-  if (w.deterministic) s.push(w.deterministic.precip_accum_in);
-  if (w.ensemble) s.push(w.ensemble.precip_accum_in.p90);
   const hi = valueExtent(s)?.[1] ?? 0;
   return [0, Math.max(hi * 1.1, 0.1)];
 }
