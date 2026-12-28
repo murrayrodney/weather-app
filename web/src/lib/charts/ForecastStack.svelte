@@ -321,9 +321,9 @@
   <ChartFrame title={compact ? 'Temperature (F), hourly, 7 days' : 'Hourly forecast, 7 days'} {provenance}>
     {#if !compact}
       <div class="page-nav" data-testid="page-nav">
-        <button type="button" disabled={current === 0} onclick={() => go(current - 1)}>Earlier day</button>
+        <button type="button" disabled={current === 0} onclick={() => go(current - 1)}>Previous day</button>
         <span class="page-range" data-testid="page-range">{pageLabel}</span>
-        <button type="button" disabled={current >= pages - 1} onclick={() => go(current + 1)}>Later day</button>
+        <button type="button" disabled={current >= pages - 1} onclick={() => go(current + 1)}>Next day</button>
       </div>
     {/if}
     <DayStrip {width} cells={strip} />

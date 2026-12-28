@@ -215,10 +215,10 @@ test('mocked: paging moves the window a day at a time; the y axes stay pinned; t
   const ticks = await stack.locator('text.tick-y').allTextContents();
   expect(ticks.length).toBeGreaterThan(0);
   await expect(stack.getByTestId('page-range')).toHaveText('Showing Fri, 7/10 to Thu, 7/16');
-  await expect(stack.getByRole('button', { name: 'Earlier day' })).toBeDisabled();
+  await expect(stack.getByRole('button', { name: 'Previous day' })).toBeDisabled();
   await expect(stack.locator('line.now-line')).toHaveCount(1);
 
-  await stack.getByRole('button', { name: 'Later day' }).click();
+  await stack.getByRole('button', { name: 'Next day' }).click();
   await expect(stack.getByTestId('page-range')).toHaveText('Showing Sat, 7/11 to Fri, 7/17');
   await expect(stack.getByTestId('day-strip').locator('text.day-date').first()).toHaveText('Sat, 7/11');
   await expect(stack.getByTestId('day-strip').locator('rect.day-cell')).toHaveCount(7);
@@ -227,9 +227,9 @@ test('mocked: paging moves the window a day at a time; the y axes stay pinned; t
   expect(await stack.locator('text.tick-y').allTextContents()).toEqual(ticks);
 
   // the last page is days 8 to 14: Sat, 7/18 to Fri, 7/24, and Later is disabled there
-  for (let i = 0; i < 7; i++) await stack.getByRole('button', { name: 'Later day' }).click();
+  for (let i = 0; i < 7; i++) await stack.getByRole('button', { name: 'Next day' }).click();
   await expect(stack.getByTestId('page-range')).toHaveText('Showing Sat, 7/18 to Fri, 7/24');
-  await expect(stack.getByRole('button', { name: 'Later day' })).toBeDisabled();
+  await expect(stack.getByRole('button', { name: 'Next day' })).toBeDisabled();
   expect(await stack.locator('text.tick-y').allTextContents()).toEqual(ticks);
 });
 
@@ -360,7 +360,7 @@ test('mocked: each stack panel has its own tooltip for the hovered hour; arrows 
   await expect(stack.locator('[data-testid^="tip-"]')).toHaveCount(0);
 
   // after paging to the next day, the hovered hour's tooltip values match the slider's value text
-  await page.getByRole('button', { name: 'Later day' }).click();
+  await page.getByRole('button', { name: 'Next day' }).click();
   await slider.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
