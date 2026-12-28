@@ -251,12 +251,15 @@ describe('proposal 07 phase 4: paging, slices, wind arrows, axis extents', () =>
 
   it('a later window slices every series from the same instants', () => {
     const f = forecast();
+    const wind = f.ensemble!.hourly.wind_mph;
+    wind.p90 = wind.p90.map((_, i) => i); // the fixture's wind is flat, which no wrong cut would show
     const d = f.deterministic!.hourly;
     const w = hourlyWindow(f, FORECAST_HOURLY_DAYS, 24);
     expect(w.time).toEqual(d.time.slice(24, 24 + 168));
     expect(w.deterministic!.precip_in).toEqual(d.precip_in.slice(24, 192));
     expect(w.deterministic!.wind_dir_deg).toEqual(d.wind_dir_deg.slice(24, 192));
     expect(w.ensemble!.precip_in.p90).toEqual(f.ensemble!.hourly.precip_in.p90.slice(24, 192));
+    expect(w.ensemble!.wind_mph.p90).toEqual(wind.p90.slice(24, 192));
   });
 
   it('arrowIndexes picks local hours divisible by 3 in the station zone, skipping unknown directions', () => {

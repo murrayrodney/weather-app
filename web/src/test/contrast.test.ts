@@ -146,6 +146,10 @@ export const BACKDROPS: Record<string, string[]> = {
   'c-dew': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
   'c-humidity': [...DEFAULT_BACKDROPS, 'c-cloud'],
   'c-pressure': [...DEFAULT_BACKDROPS, 'c-cloud'],
+  // wind lines and arrows drawn over the wind range
+  'c-wind': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
+  'c-gust': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
+  'c-arrow': [...DEFAULT_BACKDROPS, 'c-band-forecast'],
   // median and daily lines drawn over the ensemble and precipitation bands
   // (cumulative rain lines are also drawn over the winter shade, composited at its opacity)
   'c-median': [...DEFAULT_BACKDROPS, ...BANDS, ...DAILY_BANDS, 'c-winter'],

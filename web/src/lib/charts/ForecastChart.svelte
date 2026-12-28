@@ -70,16 +70,16 @@
       if (det) out.push({ label: 'High', mark: 'line', cls: 'line-tmax' }, { label: 'Low', mark: 'line', cls: 'line-tmin' });
       if (ens) {
         out.push(
-          { label: 'High p10-p90', mark: 'band', cls: 'band-tmax' },
-          { label: 'Low p10-p90', mark: 'band', cls: 'band-tmin' },
-          { label: 'Median', mark: 'line', cls: 'line-median' }
+          { label: 'ECMWF high range', mark: 'band', cls: 'band-tmax' },
+          { label: 'ECMWF low range', mark: 'band', cls: 'band-tmin' },
+          { label: 'ECMWF median', mark: 'line', cls: 'line-median' }
         );
       }
     } else if (ens) {
       out.push(
-        { label: 'Range p10-p90', mark: 'band', cls: 'band-outer' },
-        { label: 'Median', mark: 'line', cls: 'line-median' },
-        { label: 'Daily range', mark: 'line', cls: 'bar-range' }
+        { label: 'ECMWF range', mark: 'band', cls: 'band-outer' },
+        { label: 'ECMWF median', mark: 'line', cls: 'line-median' },
+        { label: 'ECMWF daily range', mark: 'line', cls: 'bar-range' }
       );
     } else if (det) {
       out.push({ label: 'Precipitation', mark: 'line', cls: 'line-forecast' });

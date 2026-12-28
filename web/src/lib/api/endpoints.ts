@@ -3,6 +3,7 @@ import { ApiError } from './errors';
 import { assertUuid } from './ids';
 import { cached, YTD_TTL_MS, FORECAST_TTL_MS } from './cache';
 import { GDD_DEFAULTS } from '$lib/config';
+import type { ForecastModel } from '$lib/forecastModel.svelte';
 import type {
   BaselineCandidates,
   ConnectStatus,
@@ -97,24 +98,24 @@ export function putBaseline(stationId: string, referenceStationId: string): Prom
   );
 }
 
-export function getForecast(stationId: string, signal?: AbortSignal): Promise<Forecast> {
+export function getForecast(stationId: string, model: ForecastModel, signal?: AbortSignal): Promise<Forecast> {
   const id = assertUuid(stationId);
   return cached(
-    `forecast|${id}`,
+    `forecast|${id}|${model}`,
     FORECAST_TTL_MS,
     async () => {
-      const v = await apiFetch<unknown>(`/api/v1/stations/${encodeURIComponent(id)}/forecast`, { signal });
+      const v = await apiFetch<unknown>(`/api/v1/stations/${encodeURIComponent(id)}/forecast?model=${model}`, { signal });
       return has<Forecast>(v, 'generated_at', isStr);
     },
     (f) => !f.stale
   );
 }
 
-export function getForecastChanges(stationId: string, from: string, to: string, signal?: AbortSignal): Promise<ForecastChanges> {
+export function getForecastChanges(stationId: string, model: ForecastModel, from: string, to: string, signal?: AbortSignal): Promise<ForecastChanges> {
   const id = assertUuid(stationId);
-  return cached(`forecast-changes|${id}|${from}|${to}`, FORECAST_TTL_MS, async () => {
+  return cached(`forecast-changes|${id}|${model}|${from}|${to}`, FORECAST_TTL_MS, async () => {
     const v = await apiFetch<unknown>(
-      `/api/v1/stations/${encodeURIComponent(id)}/forecast/changes?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      `/api/v1/stations/${encodeURIComponent(id)}/forecast/changes?model=${model}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
       { signal }
     );
     return has<ForecastChanges>(v, 'days', isArr);

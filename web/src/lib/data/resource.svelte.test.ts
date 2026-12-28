@@ -64,4 +64,22 @@ describe('createResource', () => {
     cleanup();
     expect(signals[1].aborted).toBe(true);
   });
+
+  it('ignores a late result from a superseded request', async () => {
+    const resolvers: ((v: number) => void)[] = [];
+    let res!: ReturnType<typeof createResource<number>>;
+    const cleanup = $effect.root(() => {
+      res = createResource<number>(() => new Promise<number>((r) => resolvers.push(r)));
+      flushSync();
+    });
+    res.reload();
+    flushSync();
+    resolvers[1](2);
+    await tick();
+    resolvers[0](1); // the first request answers after the second
+    await tick();
+    expect(res.status).toBe('ready');
+    expect(res.data).toBe(2);
+    cleanup();
+  });
 });

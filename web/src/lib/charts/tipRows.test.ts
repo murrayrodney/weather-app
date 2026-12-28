@@ -15,10 +15,10 @@ describe('dailyTempRows', () => {
   it('lists High, High range, Low, Low range and Median in the legend order, with the legend classes', () => {
     expect(dailyTempRows(det, ens)).toEqual([
       { label: 'High', value: '80 F', mark: 'line', cls: 'line-tmax' },
-      { label: 'High p10-p90', value: '74 F to 86 F', mark: 'band', cls: 'band-tmax' },
+      { label: 'ECMWF high range', value: '74 F to 86 F', mark: 'band', cls: 'band-tmax' },
       { label: 'Low', value: '50 F', mark: 'line', cls: 'line-tmin' },
-      { label: 'Low p10-p90', value: '44 F to 55 F', mark: 'band', cls: 'band-tmin' },
-      { label: 'Median', value: 'high 80 F, low 50 F', mark: 'line', cls: 'line-median' }
+      { label: 'ECMWF low range', value: '44 F to 55 F', mark: 'band', cls: 'band-tmin' },
+      { label: 'ECMWF median', value: 'high 80 F, low 50 F', mark: 'line', cls: 'line-median' }
     ]);
   });
 
@@ -27,7 +27,7 @@ describe('dailyTempRows', () => {
   });
 
   it('leaves out the deterministic lines when there is no deterministic row', () => {
-    expect(dailyTempRows(undefined, ens).map((r) => r.label)).toEqual(['High p10-p90', 'Low p10-p90', 'Median']);
+    expect(dailyTempRows(undefined, ens).map((r) => r.label)).toEqual(['ECMWF high range', 'ECMWF low range', 'ECMWF median']);
   });
 
   it('reads a missing value as "no value" and keeps the row', () => {
@@ -39,10 +39,14 @@ describe('dailyTempRows', () => {
 describe('dailyPrecipRows', () => {
   it('lists the ensemble range and median, then the chance of rain', () => {
     expect(dailyPrecipRows(det, ens)).toEqual([
-      { label: 'Range p10-p90', value: '0.00 in to 0.30 in', mark: 'band', cls: 'band-outer' },
-      { label: 'Median', value: '0.02 in', mark: 'line', cls: 'line-median' },
-      { label: 'Chance of rain', value: '35%' }
+      { label: 'ECMWF range', value: '0.00 in to 0.30 in', mark: 'band', cls: 'band-outer' },
+      { label: 'ECMWF median', value: '0.02 in', mark: 'line', cls: 'line-median' },
+      { label: 'ECMWF chance of rain', value: '35%' }
     ]);
+  });
+
+  it("names the chance plainly when the ensemble has none and the model's daily maximum is shown", () => {
+    expect(dailyPrecipRows(det, { ...ens, prob_precip: null }).at(-1)).toEqual({ label: 'Chance of rain', value: '30%' });
   });
 
   it('shows the deterministic amount when there is no ensemble, and the daily maximum chance', () => {
@@ -93,8 +97,8 @@ describe('hourTempRows', () => {
   it('lists forecast, ensemble median, range, feels like and dew point at the step', () => {
     expect(hourTempRows(hourly, ensHourly, 1).map((r) => [r.label, r.value])).toEqual([
       ['Forecast', '65 F'],
-      ['Ensemble median', '64 F'],
-      ['Range p10-p90', '59 F to 71 F'],
+      ['ECMWF median', '64 F'],
+      ['ECMWF range', '59 F to 71 F'],
       ['Feels like', '61 F'],
       ['Dew point', '41 F']
     ]);

@@ -73,13 +73,17 @@
   const tempDomain = $derived(temperatureDomain(span));
   const rainDomain = $derived(hourlyRainDomain(span));
   const hasSnow = $derived((span.deterministic?.snow_in ?? []).some((v) => (v ?? 0) > 0));
-  const pressureDomain = $derived.by((): [number, number] => {
+  // Null when the model has no pressure at all (NBM): then nothing about pressure is drawn or named.
+  const pressureDomain = $derived.by((): [number, number] | null => {
     const e = span.deterministic ? valueExtent([span.deterministic.pressure_inhg]) : null;
-    return e ? [e[0] - 0.05, e[1] + 0.05] : [29.8, 30.2];
+    return e ? [e[0] - 0.05, e[1] + 0.05] : null;
   });
+  // The visible window's ensemble wind p10-p90. Null when there is none: it is all null when it came back incomplete.
+  const windRange = $derived(ens && span.ensemble?.wind_mph.p90.some((v) => v !== null) ? ens.wind_mph : null);
   const windDomain = $derived.by((): [number, number] => {
     const s: (number | null)[][] = [];
     if (span.deterministic) s.push(span.deterministic.wind_mph, span.deterministic.gust_mph);
+    if (windRange) s.push(span.ensemble!.wind_mph.p90); // the whole range, so the axis stays put while paging
     const hi = valueExtent(s)?.[1] ?? 0;
     return [0, Math.max(hi * 1.1, 5)];
   });
@@ -89,8 +93,8 @@
     ...(det ? [{ label: 'Forecast', mark: 'line' as const, cls: 'line-forecast' }] : []),
     ...(ens
       ? [
-          { label: 'Ensemble median', mark: 'line' as const, cls: 'line-median' },
-          { label: 'Range p10-p90', mark: 'band' as const, cls: 'band-outer' }
+          { label: 'ECMWF median', mark: 'line' as const, cls: 'line-median' },
+          { label: 'ECMWF range', mark: 'band' as const, cls: 'band-outer' }
         ]
       : []),
     ...(det
@@ -102,7 +106,7 @@
     { label: '32 F', mark: 'line', cls: 'ref-freeze' }
   ]);
   const precipLegend = $derived.by((): LegendItem[] => [
-    ...(ens ? [{ label: 'Precipitation range', mark: 'line' as const, cls: 'range-precip' }] : []),
+    ...(ens ? [{ label: 'ECMWF range', mark: 'line' as const, cls: 'range-precip' }] : []),
     ...(det ? [{ label: 'Hourly rain', mark: 'bar' as const, cls: 'bar-precip' }] : []),
     ...(hasSnow ? [{ label: 'Snow (melted)', mark: 'hatch' as const, cls: 'bar-snow' }] : []),
     ...(det ? [{ label: 'Chance of precipitation', mark: 'line' as const, cls: 'line-prob' }] : [])
@@ -112,19 +116,20 @@
       ? [
           { label: 'Cloud cover', mark: 'area', cls: 'area-cloud' },
           { label: 'Humidity', mark: 'line', cls: 'line-humidity' },
-          { label: 'Pressure', mark: 'line', cls: 'line-pressure' }
+          ...(pressureDomain ? [{ label: 'Pressure', mark: 'line' as const, cls: 'line-pressure' }] : [])
         ]
       : []
   );
-  const windLegend = $derived.by((): LegendItem[] =>
-    det
+  const windLegend = $derived.by((): LegendItem[] => [
+    ...(det ? [{ label: 'Wind speed', mark: 'line' as const, cls: 'line-wind' }] : []),
+    ...(windRange ? [{ label: 'ECMWF speed range', mark: 'band' as const, cls: 'band-outer' }] : []),
+    ...(det
       ? [
-          { label: 'Wind speed', mark: 'line', cls: 'line-wind' },
-          { label: 'Gusts', mark: 'line', cls: 'line-gust' },
-          { label: 'Direction', mark: 'arrow', cls: 'wind-arrow' }
+          { label: 'Gusts', mark: 'line' as const, cls: 'line-gust' },
+          { label: 'Direction', mark: 'arrow' as const, cls: 'wind-arrow' }
         ]
-      : []
-  );
+      : [])
+  ]);
 
   const specs = $derived.by((): PanelSpec[] => {
     const out: PanelSpec[] = [{ name: 'temperature', height: compact ? 150 : 230, domain: tempDomain, unit: 'F', legend: tempLegend }];
@@ -142,7 +147,7 @@
       height: 150,
       domain: [0, 100],
       unit: '%',
-      right: det ? { domain: pressureDomain, unit: 'inHg', digits: 2 } : undefined,
+      right: pressureDomain ? { domain: pressureDomain, unit: 'inHg', digits: 2 } : undefined,
       legend: skyLegend
     });
     out.push({ name: 'wind', height: 130, domain: windDomain, unit: 'mph', legend: windLegend });
@@ -153,7 +158,7 @@
   const xAt = (i: number) => layout.x(tms[i]);
   const barHalf = $derived(Math.max(0.5, (layout.x(startMs + HOUR_MS) - layout.x(startMs)) * 0.35));
 
-  // Layers per panel, drawn in order. Model ranges: temperature and rain only.
+  // Layers per panel, drawn in order. Model ranges: temperature, rain and wind speed.
   const tempLayers = $derived.by((): Layer[] => {
     const y = layout.panels[0].y;
     const out: Layer[] = [];
@@ -189,20 +194,27 @@
     if (compact || !det) return [];
     const p = layout.panels[2];
     const zero = det.cloud_pct.map((v, i): Pt | null => (v === null ? null : { x: i, y: 0 }));
-    return [
+    const out: Layer[] = [
       { cls: 'area-cloud', d: ribbonPath(zero, lineFrom(det.cloud_pct), xAt, p.y) },
-      { cls: 'line-humidity', d: linePath(lineFrom(det.humidity_pct), xAt, p.y) },
-      { cls: 'line-pressure', d: linePath(lineFrom(det.pressure_inhg), xAt, p.right!.y) }
+      { cls: 'line-humidity', d: linePath(lineFrom(det.humidity_pct), xAt, p.y) }
     ];
+    if (p.right) out.push({ cls: 'line-pressure', d: linePath(lineFrom(det.pressure_inhg), xAt, p.right.y) });
+    return out;
   });
 
   const windLayers = $derived.by((): Layer[] => {
-    if (compact || !det) return [];
+    if (compact) return [];
     const y = layout.panels[3].y;
-    return [
-      { cls: 'line-gust', d: linePath(lineFrom(det.gust_mph), xAt, y) },
-      { cls: 'line-wind', d: linePath(lineFrom(det.wind_mph), xAt, y) }
-    ];
+    const out: Layer[] = [];
+    if (windRange) {
+      const b = forecastBand(windRange);
+      out.push({ cls: 'band-outer', d: ribbonPath(b.lower, b.upper, xAt, y) });
+    }
+    if (det) {
+      out.push({ cls: 'line-gust', d: linePath(lineFrom(det.gust_mph), xAt, y) });
+      out.push({ cls: 'line-wind', d: linePath(lineFrom(det.wind_mph), xAt, y) });
+    }
+    return out;
   });
 
   // One arrow every 3 local hours, on the speed line, turned to show where the wind blows.
@@ -274,7 +286,7 @@
 
     const rain: TipRow[] = [{ label: 'Hourly rain', value: val(rainIn[i], 2, ' in'), mark: 'bar', cls: 'bar-precip' }];
     if (ens) {
-      rain.push({ label: 'Precipitation range', value: fmtRange(ens.precip_in.p10[i], ens.precip_in.p90[i], 2, ' in'), mark: 'line', cls: 'range-precip' });
+      rain.push({ label: 'ECMWF range', value: fmtRange(ens.precip_in.p10[i], ens.precip_in.p90[i], 2, ' in'), mark: 'line', cls: 'range-precip' });
     }
     rain.push({ label: 'Chance of precipitation', value: val(det.prob_precip[i], 0, '%'), mark: 'line', cls: 'line-prob' });
     if (hasSnow) {
@@ -285,9 +297,9 @@
 
     const sky: TipRow[] = [
       { label: 'Cloud cover', value: val(det.cloud_pct[i], 0, '%'), mark: 'area', cls: 'area-cloud' },
-      { label: 'Humidity', value: val(det.humidity_pct[i], 0, '%'), mark: 'line', cls: 'line-humidity' },
-      { label: 'Pressure', value: val(det.pressure_inhg[i], 2, ' inHg'), mark: 'line', cls: 'line-pressure' }
+      { label: 'Humidity', value: val(det.humidity_pct[i], 0, '%'), mark: 'line', cls: 'line-humidity' }
     ];
+    if (pressureDomain) sky.push({ label: 'Pressure', value: val(det.pressure_inhg[i], 2, ' inHg'), mark: 'line', cls: 'line-pressure' });
 
     const dir = det.wind_dir_deg[i];
     const wind: TipRow[] = [
@@ -295,6 +307,10 @@
       { label: 'Gusts', value: val(det.gust_mph[i], 0, ' mph'), mark: 'line', cls: 'line-gust' },
       { label: 'Wind from', value: typeof dir === 'number' ? windCompass(dir) : 'no value', cls: 'wind-arrow' }
     ];
+    if (windRange) {
+      const value = fmtRange(windRange.p10[i], windRange.p90[i], 0, ' mph');
+      wind.splice(1, 0, { label: 'ECMWF speed range', value, mark: 'band', cls: 'band-outer' });
+    }
 
     return [
       { title, rows: temp },
@@ -338,8 +354,8 @@
       index={hover}
       count={hw.time.length}
       label={compact
-        ? 'Hourly temperature, feels like, dew point and ensemble range for 7 days'
-        : 'Hourly temperature, precipitation, cloud, humidity, pressure and wind for 7 days'}
+        ? 'Hourly temperature, feels like, dew point and ECMWF range for 7 days'
+        : `Hourly temperature, precipitation, cloud, ${pressureDomain ? 'humidity, pressure' : 'humidity'} and wind for 7 days`}
       {tips}
       onhover={xh.onhover}
       onkey={xh.onkey}
