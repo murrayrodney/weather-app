@@ -15,7 +15,7 @@
     "frame-ancestors": ["'none'"]
   },
   "csp_production_additions": {
-    "connect-src": ["https://<project-ref>.supabase.co"],
+    "connect-src": ["https://ymddigypalbplwbckkxp.supabase.co"],
     "upgrade-insecure-requests": []
   },
   "headers_all": {
