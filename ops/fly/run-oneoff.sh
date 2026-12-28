@@ -43,11 +43,27 @@ cleanup() { local id; id="$(machine_id 2>/dev/null || true)"; [ -z "$id" ] || fl
 trap cleanup EXIT                      # armed BEFORE the machine exists: a failed or interrupted run never leaks one
 
 if [ "$mode" = batch ]; then
-  fly machine run "$image" "${common[@]}" -- "$@"
+  # --detach: a short command can exit before fly's start check sees it running, which fly reports as a failed start
+  fly machine run "$image" "${common[@]}" --detach -- "$@"
   id="$(machine_id)"; [ -n "$id" ] || { echo "machine $name not found after run" >&2; exit 1; }
-  fly machine wait "$id" -a "$app" --state stopped --wait-timeout 1h
+  # poll instead of one `fly machine wait --wait-timeout 1h`: that call gave up after about 60 s in production
+  # (deadline_exceeded), which made this script destroy a still-running awn_backfill. Limit: ONEOFF_WAIT_MIN (default 180).
+  deadline=$((SECONDS + ${ONEOFF_WAIT_MIN:-180} * 60))
+  # a failed status call ("unknown") keeps waiting rather than destroying a running job
+  while state="$(fly machine status "$id" -a "$app" --json 2>/dev/null | jq -r .state 2>/dev/null || echo unknown)"
+        [[ "$state" =~ ^(created|starting|started|unknown)$ ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "machine $id still $state after ${ONEOFF_WAIT_MIN:-180} min: destroying it" >&2; exit 1; }
+    sleep 15
+  done
+  echo "machine $id is $state"
   fly logs -a "$app" --machine "$id" --no-tail || true
-  code="$(fly machine status "$id" -a "$app" --json | jq -r '[.events[]? | select(.type == "exit") | .request.exit_event.exit_code] | last // 1')"
+  # newest exit event; fly-go's MachineExitEvent drops exit_code when it is 0 (json omitempty), so a missing code
+  # on an exit event means 0; MonitorEvent.exit_event wins when present (fly-go MachineRequest.GetExitCode)
+  code="$(fly machine status "$id" -a "$app" --json | jq -r '
+    [.events[]? | select(.type == "exit")
+     | {t: (.timestamp // 0), e: (.request.MonitorEvent.exit_event // .request.exit_event)}
+     | select(.e != null) | {t, c: (.e.exit_code // 0)}]
+    | max_by(.t) | .c // 1')"
   echo "exit code: $code"
   exit "$code"                         # the trap destroys the machine
 else

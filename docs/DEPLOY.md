@@ -51,27 +51,22 @@ This is the friendly version of [`docs/guides/06-deploy-ops.md`](guides/06-deplo
 | `openssl` | already on macOS | `openssl version` |
 | Docker Desktop (`make keygen`, Stage A) | docker.com | `docker --version` |
 | Node (version in `web/.nvmrc`, Stage B only) | `nvm install` in `web/` | `node --version` |
-| AWS CLI v2 (restore drill and the S3 check) | `brew install awscli` | `aws --version` |
+| AWS CLI v2 (B1, restore drill and the S3 check) | `brew install awscli` | `aws --version` |
 
 - [ ] All checks print a version.
 - [ ] `fly auth login` opens the browser; `fly auth whoami` shows you.
 
 ### Every terminal session
 
-Run this first in every new terminal. It sets the project values (not secret, committed in `ops/prod.env`: `PROJECT_REF`, `POOLER_HOST`, `SITE_ORIGIN`, `SUPABASE_URL`, `OP_VAULT`, `POSTGRES_POOLER_URL`) and unlocks 1Password:
+Run this first in every new terminal. It unlocks 1Password and sets the project values (not secret, committed in `ops/prod.env`: `PROJECT_REF`, `POOLER_HOST`, `SITE_ORIGIN`, `SUPABASE_URL`, `OP_VAULT`, `POSTGRES_POOLER_URL`) plus your personal values from the 1Password item `Weather Runbook` (`MY_EMAIL`, `MY_NAME`, `STATION_NAME`, `STATION_MAC`, `STATION_LAT`, `STATION_LON`, `STATION_TZ`, `STATION_STD_OFFSET`). After B1 it also sets `BACKUP_S3_BUCKET` (read from 1Password) and `RESTORE_PROFILE`:
 
 ```sh
-. ops/prod.env && op vault list >/dev/null && echo "ready: $PROJECT_REF"
+op vault list >/dev/null && . ops/prod.env && echo "ready: $PROJECT_REF, $STATION_NAME"
 ```
 
-Some values are not in 1Password or must never be committed. Set each one **in the session** when a step first needs it; each step says which. Secrets use `read -rs` (hidden, and kept out of your shell history); press Enter after pasting:
+**Once only**, before the first time: `. ops/prod.env && ops/local/make-runbook-item.sh`. It reads your station and its owner (you) from the local stack (Docker running), shows them, and after you answer `y` saves them as `Weather Runbook`. It then asks for the **production** Ambient application key at a hidden prompt and saves it as `AWN Application Key`. To change a value later, edit the item in 1Password.
 
-```sh
-read -rs AWN_APPLICATION_KEY && export AWN_APPLICATION_KEY        # secret: Ambient Application Key (A12, B6)
-export MY_EMAIL='...' MY_NAME='...'                               # you (A19, B13)
-export STATION_MAC='...' STATION_NAME='...' STATION_LAT='...' STATION_LON='...'
-export STATION_TZ='America/Denver' STATION_STD_OFFSET='-420'      # your time zone; standard-time offset in minutes (A20)
-```
+A few values only exist once a step creates them (`STATION_UUID`, the age recipient and backup healthcheck URLs, the people you invite). The step that creates each one says how to set it for the session; secrets among them use `read -rs` (hidden, and kept out of your shell history).
 
 ### Where every value lives
 
@@ -88,7 +83,8 @@ export STATION_TZ='America/Denver' STATION_STD_OFFSET='-420'      # your time zo
 | Project ref, pooler host, site origin | `ops/prod.env` (public by design) | URLs below; the ref is also committed in `ops/fly/api.toml` and `web/security-headers.json` at B7 |
 | `PUBLIC_SUPABASE_ANON_KEY` (`sb_publishable_...`) | `op://…/Supabase Publishable Key/credential` | Netlify (public by design) |
 | `SUPABASE_SERVICE_ROLE_KEY` (`sb_secret_...`) | `op://…/Supabase Secret Key/password` | Fly `integrated-awn-weather-admin` only |
-| `AWN_APPLICATION_KEY` | session `$AWN_APPLICATION_KEY` | Fly poller and api |
+| `AWN_APPLICATION_KEY` (production) | `op://…/AWN Application Key/password` | Fly poller and api |
+| `MY_EMAIL`, `MY_NAME`, `STATION_*` | 1Password item `Weather Runbook`, loaded by `ops/prod.env` | A19, A20, B13 |
 | `CREDENTIALS_PUBLIC_KEY` | `op://…/Admin Public/credential` (A11) | Fly admin and api |
 | `CREDENTIALS_PRIVATE_KEY` | `op://…/Admin Privat/credential` (A11) | Fly poller only |
 | `CREDENTIALS_KEY_VERSION` | the value `1` | Fly poller, admin, api |
@@ -96,11 +92,11 @@ export STATION_TZ='America/Denver' STATION_STD_OFFSET='-420'      # your time zo
 | `HEALTHCHECK_URL_BACKUP`, `HEALTHCHECK_URL_DBSIZE` | session (B3) | Fly backup |
 | `FLY_API_TOKEN_POLLER`, `_API`, `_BACKUP` | `op://…/FLY_API_TOKEN_POLLER/password` (and `_API`, `_BACKUP`) | GitHub environment `production` |
 | `MIGRATOR_DATABASE_URL`, `EXPOSURE_DATABASE_URL` | built from the passwords above (A15) | GitHub environments |
-| Backup uploader key pair | session `UPLOADER_AWS_ACCESS_KEY_ID`, `UPLOADER_AWS_SECRET_ACCESS_KEY` (B1) | Fly backup |
-| `BACKUP_S3_BUCKET` | session (B1) | Fly backup, restore drill |
+| Backup uploader key pair | `op://…/AWS Backup Uploader/access_key_id` and `secret_access_key` (B1) | Fly backup, V6 |
+| `BACKUP_S3_BUCKET` | `op://…/AWS Backup Uploader/bucket` (B1), loaded by `ops/prod.env` | Fly backup, restore drill |
 | `BACKUP_AGE_RECIPIENT` (`age1...`, public) | session (B2) | Fly backup |
 | age private key | 1Password document `Backup age key` (B2) plus a printed copy | never online |
-| AWS restore identity (user with MFA) | AWS CLI profile, session `RESTORE_PROFILE` | you only; never Fly or GitHub |
+| AWS restore identity (read-only role, needs MFA) | AWS CLI profile `weather-restore` (B1), named by `RESTORE_PROFILE` in `ops/prod.env` | you only; never Fly or GitHub |
 | `SITE_URL` | `$SITE_ORIGIN` | GitHub repo variable; `ops/fly/site-url.txt` |
 | `DEPLOY_API`, `DEPLOY_WEB` | the value `true` | GitHub repo variables (Stage B) |
 
@@ -230,13 +226,12 @@ This pair encrypts station API keys. The private half goes to the poller only.
 
 ## A12. Poller secrets (private file, checked, deleted)
 
-- [ ] **Where:** terminal. The file is written **outside** the repo, in your home folder, readable only by you. Needs `AWN_APPLICATION_KEY` set in the session.
+- [ ] **Where:** terminal. The file is written **outside** the repo, in your home folder, readable only by you. The AWN key comes from 1Password (`AWN Application Key`).
 1. Write the file from 1Password:
    ```sh
-   : "${AWN_APPLICATION_KEY:?set it first: read -rs AWN_APPLICATION_KEY && export AWN_APPLICATION_KEY}"
    umask 077; cat > ~/fw-poller.env <<EOF
    DATABASE_URL=postgresql://app_poller:$(op read -n "op://$OP_VAULT/App Poller/password")@db.$PROJECT_REF.supabase.co:5432/postgres?sslmode=verify-full&sslrootcert=/etc/ssl/app-certs/supabase-ca.crt
-   AWN_APPLICATION_KEY=$AWN_APPLICATION_KEY
+   AWN_APPLICATION_KEY=$(op read -n "op://$OP_VAULT/AWN Application Key/password")
    CREDENTIALS_PRIVATE_KEY=$(op read -n "op://$OP_VAULT/Admin Privat/credential")
    CREDENTIALS_KEY_VERSION=1
    HEALTHCHECK_URL_AWN_INGEST=$(op read -n "op://$OP_VAULT/AWN Ingest Health Check/url")
@@ -408,43 +403,32 @@ Your station has history back to June 2023. This copies it into the database. It
 
 ## B1. AWS S3 bucket and users (backups)
 
-- [ ] **Where:** AWS console as your IAM admin user, plus a terminal for the policy text.
-1. Pick the bucket name and keep it for the session: `export BACKUP_S3_BUCKET=famweather-backups-$(openssl rand -hex 4); echo $BACKUP_S3_BUCKET`. Note it in 1Password too (it is not secret, but you need it for every restore).
-2. S3, create that bucket in `us-west-2`: Block Public Access all on, ACLs disabled, default encryption SSE-S3, **versioning on**.
-3. Management, lifecycle rule on prefix `weather/`: expire current versions after **90 days**; permanently delete noncurrent versions after **7 days**; remove expired delete markers; abort incomplete multipart uploads after 7 days.
-4. Permissions, bucket policy. Print it with your bucket name filled in and paste it into the console:
-   ```sh
-   cat <<EOF
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       { "Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": "s3:*",
-         "Resource": ["arn:aws:s3:::$BACKUP_S3_BUCKET", "arn:aws:s3:::$BACKUP_S3_BUCKET/*"],
-         "Condition": { "Bool": { "aws:SecureTransport": "false" } } },
-       { "Sid": "RequireIfNoneMatch", "Effect": "Deny", "Principal": "*", "Action": "s3:PutObject",
-         "Resource": "arn:aws:s3:::$BACKUP_S3_BUCKET/weather/*",
-         "Condition": { "Null": { "s3:if-none-match": "true" } } }
-     ]
-   }
-   EOF
-   ```
-5. IAM, new user `integrated-awn-weather-backup-uploader`: no console access, one access key, inline policy:
-   ```sh
-   cat <<EOF
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       { "Sid": "UploadOnly", "Effect": "Allow", "Action": "s3:PutObject",
-         "Resource": "arn:aws:s3:::$BACKUP_S3_BUCKET/weather/*",
-         "Condition": { "Bool": { "aws:SecureTransport": "true" } } }
-     ]
-   }
-   EOF
-   ```
-   Then keep its key pair for the session (prefixed so the AWS CLI never picks it up by accident): `read -rs UPLOADER_AWS_ACCESS_KEY_ID && read -rs UPLOADER_AWS_SECRET_ACCESS_KEY && export UPLOADER_AWS_ACCESS_KEY_ID UPLOADER_AWS_SECRET_ACCESS_KEY`.
-6. A separate restore identity for you (SSO, or an IAM user with MFA) allowed `s3:GetObject`, `s3:GetObjectVersion`, `s3:ListBucket` and `s3:ListBucketVersions` on the bucket, set up as an AWS CLI profile. `export RESTORE_PROFILE=<that profile name>`. Never put it on Fly or GitHub.
+- [ ] **Where:** terminal at the repo root, after "Every terminal session", with the AWS CLI signed in as your IAM admin user.
 
-- **Check:** the bucket shows versioning enabled and the policy saved without errors. Item V6 later tests the policy for real.
+[`ops/backup/aws.yaml`](../ops/backup/aws.yaml) is a CloudFormation template for the bucket (private, encrypted, versioned, 90-day expiry), its bucket policy, the upload-only user `integrated-awn-weather-backup-uploader` and a read-only restore role. To change any of these later, edit the file and run step 1 again, not the console.
+
+1. Create them (`CAPABILITY_NAMED_IAM` is required because the template names an IAM user):
+   ```sh
+   aws cloudformation deploy --region us-west-2 --stack-name famweather \
+     --template-file ops/backup/aws.yaml --capabilities CAPABILITY_NAMED_IAM
+   ```
+2. Make the uploader's access key. It goes straight into the 1Password item `AWS Backup Uploader` with the bucket name, and is never shown:
+   ```sh
+   ops/backup/make-uploader-key.sh && . ops/prod.env && echo "$BACKUP_S3_BUCKET"
+   ```
+3. Set up the restore profile, `weather-restore`. It can only read backups, and asks for an MFA code. Your IAM user needs an **authenticator app** as an MFA device first (IAM console, Users, your user, Security credentials, Assign MFA device; a passkey does not work with the AWS CLI):
+   ```sh
+   aws configure set profile.$RESTORE_PROFILE.region us-west-2
+   aws configure set profile.$RESTORE_PROFILE.source_profile default
+   aws configure set profile.$RESTORE_PROFILE.mfa_serial "$(aws iam list-mfa-devices --query 'MFADevices[0].SerialNumber' --output text)"
+   aws configure set profile.$RESTORE_PROFILE.role_arn "$(aws cloudformation describe-stacks --region us-west-2 --stack-name famweather --query "Stacks[0].Outputs[?OutputKey=='RestoreRoleArn'].OutputValue" --output text)"
+   ```
+
+- **Check:** step 1 ends with `Successfully created/updated stack - famweather`; step 2 prints `saved 'AWS Backup Uploader'` and a name starting `famweather-backups-`; `aws s3 ls "s3://$BACKUP_S3_BUCKET" --profile "$RESTORE_PROFILE" && echo ok` asks for your MFA code and prints `ok`. Item V6 later tests the bucket policy for real.
+- **If it fails:**
+  - Step 1: `aws cloudformation describe-stack-events --region us-west-2 --stack-name famweather` names the reason. A stack whose first creation failed must be removed before trying again (`aws cloudformation delete-stack --region us-west-2 --stack-name famweather`).
+  - Step 2: if the key was made but not saved, the script prints the command that deletes it. Run that, then step 2 again.
+  - Step 3: `aws configure get mfa_serial --profile "$RESTORE_PROFILE"` must print an ARN containing `:mfa/`. If it prints `None`, add the authenticator app and run step 3 again.
 
 ## B2. The age key (backup encryption)
 
@@ -464,16 +448,16 @@ Your station has history back to June 2023. This copies it into the database. It
 
 ## B4. Backup secrets
 
-- [ ] **Where:** terminal (same private-file method as A12). Needs the B1 to B3 session variables.
+- [ ] **Where:** terminal (same private-file method as A12). Needs the B2 and B3 session variables; the B1 values are read from 1Password.
 1. Write the file:
    ```sh
-   : "${BACKUP_S3_BUCKET:?B1}" "${BACKUP_AGE_RECIPIENT:?B2}" "${UPLOADER_AWS_SECRET_ACCESS_KEY:?B1}" "${HEALTHCHECK_URL_DBSIZE:?B3}"
+   : "${BACKUP_AGE_RECIPIENT:?B2}" "${HEALTHCHECK_URL_DBSIZE:?B3}"
    umask 077; cat > ~/fw-backup.env <<EOF
    BACKUP_DATABASE_URL=postgresql://app_backup:$(op read -n "op://$OP_VAULT/App Backup PW/password")@db.$PROJECT_REF.supabase.co:5432/postgres?sslmode=verify-full&sslrootcert=/etc/ssl/app-certs/supabase-ca.crt
-   BACKUP_S3_BUCKET=$BACKUP_S3_BUCKET
+   BACKUP_S3_BUCKET=$(op read -n "op://$OP_VAULT/AWS Backup Uploader/bucket")
    BACKUP_AGE_RECIPIENT=$BACKUP_AGE_RECIPIENT
-   AWS_ACCESS_KEY_ID=$UPLOADER_AWS_ACCESS_KEY_ID
-   AWS_SECRET_ACCESS_KEY=$UPLOADER_AWS_SECRET_ACCESS_KEY
+   AWS_ACCESS_KEY_ID=$(op read -n "op://$OP_VAULT/AWS Backup Uploader/access_key_id")
+   AWS_SECRET_ACCESS_KEY=$(op read -n "op://$OP_VAULT/AWS Backup Uploader/secret_access_key")
    HEALTHCHECK_URL_BACKUP=$HEALTHCHECK_URL_BACKUP
    HEALTHCHECK_URL_DBSIZE=$HEALTHCHECK_URL_DBSIZE
    EOF
@@ -500,13 +484,12 @@ Your station has history back to June 2023. This copies it into the database. It
 
 ## B6. API secrets
 
-- [ ] **Where:** terminal (same private-file method). Needs `AWN_APPLICATION_KEY` in the session.
+- [ ] **Where:** terminal (same private-file method). The AWN key comes from 1Password.
 1. Write the file:
    ```sh
-   : "${AWN_APPLICATION_KEY:?set it first: read -rs AWN_APPLICATION_KEY && export AWN_APPLICATION_KEY}"
    umask 077; cat > ~/fw-api.env <<EOF
    DATABASE_URL=postgresql://app_api:$(op read -n "op://$OP_VAULT/App API/password")@db.$PROJECT_REF.supabase.co:5432/postgres?sslmode=verify-full&sslrootcert=/etc/ssl/app-certs/supabase-ca.crt
-   AWN_APPLICATION_KEY=$AWN_APPLICATION_KEY
+   AWN_APPLICATION_KEY=$(op read -n "op://$OP_VAULT/AWN Application Key/password")
    CREDENTIALS_PUBLIC_KEY=$(op read -n "op://$OP_VAULT/Admin Public/credential")
    CREDENTIALS_KEY_VERSION=1
    EOF
@@ -625,7 +608,7 @@ Baselines are the long-record airport stations your data is compared with.
 
 A drill proves the backups can be restored. It copies family data onto your laptop, so you delete it at the end. This is spec section 15.6.
 
-- [ ] **Where:** terminal on your laptop, after "Every terminal session", with `BACKUP_S3_BUCKET` and `RESTORE_PROFILE` set.
+- [ ] **Where:** terminal on your laptop, after "Every terminal session" (it sets `BACKUP_S3_BUCKET` and `RESTORE_PROFILE`).
 1. Download the newest pair (both files of one run share the same `<ts>-<rand>` suffix):
    ```sh
    key=$(aws s3 ls "s3://$BACKUP_S3_BUCKET/weather/" --recursive --profile "$RESTORE_PROFILE" | awk '$4 ~ /\/app-.*\.dump\.age$/ {print $4}' | sort | tail -1)
@@ -666,10 +649,11 @@ These can only be checked with your real accounts. Do each once, and tell the co
 - [ ] **V3. One-off dry run.** (after A18) `time ops/fly/run-oneoff.sh batch integrated-awn-weather-poller integrated-awn-weather-poller poller -- /usr/local/bin/admin --version; echo "exit=$?"`. The command only prints its version and touches no database. Expect: the logs show `admin 0.1.0`, `exit code: 0`, `exit=0`, and `fly machines list -a integrated-awn-weather-poller` shows no `oneoff-*` machine afterwards. If the exit code is wrong or a machine is left, destroy it (`fly machine destroy <id from the list> -a integrated-awn-weather-poller --force`) and tell the coding agent (the `fly machine wait` and `jq` parts are unverified).
 - [ ] **V4. Site address file.** (A16, before A19) `cat ops/fly/site-url.txt` prints exactly one line, equal to `$SITE_ORIGIN` (https, no path). `run-oneoff.sh` refuses to start admin one-offs without it (it prints a message saying to create the file).
 - [ ] **V5. First pull request run.** (A16) The `ci-ok` check is green on the first PR. Also open the run and confirm the jobs that ran (and the ones skipped) look right.
-- [ ] **V6. S3 conditional writes and the bucket policy.** (after B5) Uses the uploader key pair from the session, in a subshell so it never leaks into later commands:
+- [ ] **V6. S3 conditional writes and the bucket policy.** (after B5) Uses the uploader key pair from 1Password, in a subshell so it never leaks into later commands:
   ```sh
   (
-    export AWS_ACCESS_KEY_ID="$UPLOADER_AWS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$UPLOADER_AWS_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=us-west-2
+    export AWS_ACCESS_KEY_ID="$(op read -n "op://$OP_VAULT/AWS Backup Uploader/access_key_id")" AWS_SECRET_ACCESS_KEY="$(op read -n "op://$OP_VAULT/AWS Backup Uploader/secret_access_key")" AWS_DEFAULT_REGION=us-west-2
+    aws sts get-caller-identity --query Arn --output text
     echo probe > probe.txt
     aws s3api put-object --bucket "$BACKUP_S3_BUCKET" --key weather/probe/probe.txt --body probe.txt --if-none-match '*'
     aws s3api put-object --bucket "$BACKUP_S3_BUCKET" --key weather/probe/probe.txt --body probe.txt --if-none-match '*'
@@ -677,7 +661,7 @@ These can only be checked with your real accounts. Do each once, and tell the co
     rm -f probe.txt
   )
   ```
-  Expect: the first succeeds, the second returns **412 PreconditionFailed**, the third returns **403 AccessDenied**. (The probe object expires with the 90-day rule.) If the first call is denied or the daily backup gets a 403, the policy condition name or the AWS CLI version is the suspect: tell the coding agent.
+  Expect: the first line ends in `integrated-awn-weather-backup-uploader` (anything else means the key was not read). Then the first upload succeeds, the second returns **412 PreconditionFailed**, the third returns **403 AccessDenied**. (The probe object expires with the 90-day rule.) If the first call is denied or the daily backup gets a 403, the policy condition name or the AWS CLI version is the suspect: tell the coding agent.
 
 ---
 

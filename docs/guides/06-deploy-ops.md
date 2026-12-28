@@ -463,35 +463,14 @@ The `DBSIZE` healthchecks check expects a daily success ping; `size.sql` raising
 
 **Decided by Rodney, Oct 7, 2026: versioning plus 90-day expiry, no S3 Object Lock.** Versioning plus no-overwrite writes plus an uploader that cannot delete cover the realistic threats (a leaked uploader key, a bad script run, accidental overwrite). Object Lock would add only protection from an AWS-account compromise (and Governance mode is bypassable by an admin), at the cost of lock-versus-lifecycle coupling, mandatory checksums and harder cleanup. Revisit only if account-compromise resilience becomes a goal.
 
-1. Create bucket `famweather-backups-<random>` in `us-west-2` (or nearest): Block Public Access all on, ACLs disabled (bucket owner enforced), default encryption SSE-S3 (AES256), **versioning on**.
-2. Lifecycle on prefix `weather/`: expire current versions after **90 days** (decided); expire noncurrent versions after 7 days (a deleted/expired object stays recoverable for a week); remove expired delete markers; abort incomplete multipart uploads after 7 days ([lifecycle](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html)).
-3. Bucket policy: deny non-TLS and deny any `PutObject` that does not use a conditional write (so a stolen uploader key cannot overwrite an old backup). Condition key per [AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) (verify the key name when applying):
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    { "Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": "s3:*",
-      "Resource": ["arn:aws:s3:::famweather-backups-REPLACE", "arn:aws:s3:::famweather-backups-REPLACE/*"],
-      "Condition": { "Bool": { "aws:SecureTransport": "false" } } },
-    { "Sid": "RequireIfNoneMatch", "Effect": "Deny", "Principal": "*", "Action": "s3:PutObject",
-      "Resource": "arn:aws:s3:::famweather-backups-REPLACE/weather/*",
-      "Condition": { "Null": { "s3:if-none-match": "true" } } }
-  ]
-}
-```
-4. IAM user `integrated-awn-weather-backup-uploader`: no console access, one access key, inline policy. **No SSE condition** (the bucket default encryption applies, and a condition would break any request that does not send the header; the script sends `--server-side-encryption AES256` anyway). No multipart actions are needed: the script uses a single `put-object` (dumps are far below 5 GB).
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    { "Sid": "UploadOnly", "Effect": "Allow", "Action": "s3:PutObject",
-      "Resource": "arn:aws:s3:::famweather-backups-REPLACE/weather/*",
-      "Condition": { "Bool": { "aws:SecureTransport": "true" } } }
-  ]
-}
-```
-   No Get, List or Delete: a stolen key can add objects only (new keys; existing ones cannot be overwritten, versioning keeps history). [S3 actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html).
-5. Separate **restore identity** for Rodney (SSO or IAM user with MFA) with `s3:GetObject`, `s3:GetObjectVersion`, `s3:ListBucket`, `s3:ListBucketVersions` on the bucket. Never placed on Fly or GitHub.
+The bucket, its policy, the uploader user and the restore role are one CloudFormation template, [`ops/backup/aws.yaml`](../../ops/backup/aws.yaml), deployed in `us-west-2` as stack `famweather` (commands: DEPLOY.md B1). Change them in the file and redeploy, not in the console.
+
+1. Bucket: Block Public Access all on, ACLs disabled (bucket owner enforced), default encryption SSE-S3 (AES256), **versioning on**. The template sets no name, so CloudFormation generates `famweather-backups-<random>` and no name is committed. The bucket is retained if the stack is deleted or the bucket is replaced.
+2. Lifecycle on prefix `weather/`: expire current versions after **90 days** (decided); expire noncurrent versions after 7 days (a deleted/expired object stays recoverable for a week); abort incomplete multipart uploads after 7 days; remove expired delete markers in a second rule, because S3 does not allow that in a rule with a day-based expiry ([lifecycle examples](https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-configuration-examples.html)).
+3. Bucket policy: deny non-TLS and deny any `PutObject` that does not use a conditional write (so a stolen uploader key cannot overwrite an old backup). Condition key `s3:if-none-match` per [enforcing conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html). This also refuses multipart uploads and copies into `weather/`.
+4. IAM user `integrated-awn-weather-backup-uploader`: no console access, inline policy allowing only `s3:PutObject` on `weather/*` over TLS. **No SSE condition** (the bucket default encryption applies, and a condition would break any request that does not send the header; the script sends `--server-side-encryption AES256` anyway). No multipart actions are needed: the script uses a single `put-object` (dumps are far below 5 GB). No Get, List or Delete: a stolen key can add objects only (new keys; existing ones cannot be overwritten, versioning keeps history). [S3 actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html).
+5. Its one access key is not in the template, so the secret never appears in the template, stack outputs or state. `ops/backup/make-uploader-key.sh` creates it and pipes it, with the bucket name, into the 1Password item `AWS Backup Uploader`.
+6. **Restore identity** for Rodney: an IAM role in the template (`s3:GetObject`, `s3:GetObjectVersion`, `s3:ListBucket`, `s3:ListBucketVersions` on the bucket) that can only be assumed with MFA, through the AWS CLI profile `weather-restore`. It has no keys of its own. Never used on Fly or GitHub.
 
 ### 9.6 Age key
 
@@ -976,7 +955,7 @@ Rotation:
 - **R5 Proxy secret:** set the new value on Netlify (runtime env) and on Fly `integrated-awn-weather-api`; expect a few minutes of 403 unless 02 accepts two values; trigger a redeploy of the `production` branch in the Netlify UI (Deploys, Trigger deploy).
 - **R9 Web publish right (no Netlify credential, proposals/04):** the only way to publish the site from CI is pushing the `production` branch. Leak impact: anyone with repo write (or a compromised `deploy` job) can publish a chosen commit; the controls are the `production` GitHub environment approval, GitHub MFA and a ruleset that only blocks deletion and force pushes (it cannot restrict who updates the branch without blocking the workflow; it is enforced because the repo is public). Nothing to rotate. Only if the pre-build Netlify test fails and option (e) or (b) is used does a Netlify token appear (scope it to a user who sees only this site, add it to the `production` environment, and rotate like a deploy token).
 - **R6 Fly deploy token:** `fly tokens create deploy -a <app>`, update the GitHub environment secret, `fly tokens revoke <id>` the old one.
-- **R7 AWS key:** create a second access key, `fly secrets set` on backup, run a manual backup, deactivate then delete the old key.
+- **R7 AWS key:** archive the 1Password item (`op item delete "AWS Backup Uploader" --vault "$OP_VAULT" --archive`), run `ops/backup/make-uploader-key.sh` (creates a second key and saves it), import the new pair with B4's method but only its two `AWS_` lines (`fly secrets import` leaves the other secrets alone), run a manual backup, then deactivate and delete the old key (`aws iam list-access-keys --user-name integrated-awn-weather-backup-uploader` shows its id).
 - **R8 age key:** new keypair; add the new recipient (keep the old one for one overlap cycle); update `BACKUP_AGE_RECIPIENT`; run a backup and a decrypt test; drop the old recipient. Old backups need the old private key until they expire.
 
 ## 13. Testing and post-deploy verification

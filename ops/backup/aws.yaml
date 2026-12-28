@@ -1,0 +1,127 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Family weather backups: the S3 bucket, its policy, the upload-only IAM user and the restore role
+  (docs/DEPLOY.md B1, docs/guides/06-deploy-ops.md 9.5). Deploy in us-west-2 as stack "famweather".
+  The uploader's access key is deliberately not here: ops/backup/make-uploader-key.sh makes it.
+
+Resources:
+  # No BucketName: CloudFormation generates <stack>-<logical id>-<random> in lower case,
+  # so the stack "famweather" gives famweather-backups-<random> and no name is committed.
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate # kept if the stack is deleted, cleaned up if the first deploy fails
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-backups
+            Status: Enabled
+            Prefix: weather/
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          # S3 does not allow this in the same rule as ExpirationInDays
+          - Id: remove-expired-delete-markers
+            Status: Enabled
+            Prefix: weather/
+            ExpiredObjectDeleteMarker: true
+
+  BackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate # a kept bucket keeps its protections
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Backups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt Backups.Arn
+              - !Sub ${Backups.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: RequireIfNoneMatch
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub ${Backups.Arn}/weather/*
+            Condition:
+              "Null":
+                s3:if-none-match: "true"
+
+  # No LoginProfile, so no console access.
+  Uploader:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: integrated-awn-weather-backup-uploader
+      Policies:
+        - PolicyName: upload-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UploadOnly
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${Backups.Arn}/weather/*
+                Condition:
+                  Bool:
+                    aws:SecureTransport: "true"
+
+  # The restore identity: read-only, no keys of its own, and assumed with an MFA code (DEPLOY.md B1).
+  RestoreRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${AWS::AccountId}:root
+            Action: sts:AssumeRole
+            Condition:
+              Bool:
+                aws:MultiFactorAuthPresent: "true"
+      Policies:
+        - PolicyName: read-backups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBackups
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:ListBucketVersions
+                Resource: !GetAtt Backups.Arn
+              - Sid: ReadBackups
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub ${Backups.Arn}/*
+
+Outputs:
+  BucketName:
+    Value: !Ref Backups
+  RestoreRoleArn:
+    Value: !GetAtt RestoreRole.Arn
