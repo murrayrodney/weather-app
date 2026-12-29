@@ -198,7 +198,18 @@ export function forecast(over: Partial<Forecast> = {}): Forecast {
     ensemble: {
       model: 'ecmwf_ifs025',
       members: 51,
-      hourly: { time: hours(n), temperature_f: t(n), precip_in: pr(n), precip_accum_in: acc(n) },
+      hourly: {
+        time: hours(n),
+        temperature_f: t(n),
+        precip_in: pr(n),
+        precip_accum_in: acc(n),
+        // wind speed p10-p90, above the deterministic gusts at its top so the panel's axis has to fit it
+        wind_mph: {
+          p10: Array.from({ length: n }, (_, i) => (i === 5 ? null : 2)),
+          p50: Array.from({ length: n }, (_, i) => (i === 5 ? null : 9)),
+          p90: Array.from({ length: n }, (_, i) => (i === 5 ? null : 24))
+        }
+      },
       daily: days.map((date, i) => ({
         date,
         tmax_f: { p10: 74 - i, p50: 80 - i, p90: 86 - i },

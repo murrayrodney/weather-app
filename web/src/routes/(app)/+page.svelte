@@ -9,6 +9,7 @@
   import ForecastRow from '$lib/components/ForecastRow.svelte';
   import GddSettings from '$lib/components/GddSettings.svelte';
   import LoadingBlock from '$lib/components/LoadingBlock.svelte';
+  import ModelSelect from '$lib/components/ModelSelect.svelte';
   import SeasonToggle from '$lib/components/SeasonToggle.svelte';
   import StationPicker from '$lib/components/StationPicker.svelte';
   import StationYtdView from '$lib/components/StationYtdView.svelte';
@@ -94,7 +95,9 @@
         <button type="button" aria-pressed={view === 'rain'} onclick={() => (view = 'rain')}>Rain</button>
         <button type="button" aria-pressed={view === 'gdd'} onclick={() => (view = 'gdd')}>GDD</button>
       </div>
-      {#if view !== 'forecast'}
+      {#if view === 'forecast'}
+        <ModelSelect />
+      {:else}
         <SeasonToggle value={range} onchange={(v) => (range = v)} />
         <label class="small"><input type="checkbox" bind:checked={sameScale} /> Same scale for all stations</label>
       {/if}

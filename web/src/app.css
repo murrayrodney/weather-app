@@ -447,6 +447,10 @@ h3 {
   align-items: center;
   margin: 0 0 1.25rem;
 }
+/* charts still showing the previous data while the next loads (a model switch) */
+.refreshing {
+  opacity: 0.55;
+}
 /* segmented control: mist track, the selected segment is a raised white tile */
 .tabs {
   display: inline-flex;

@@ -22,7 +22,8 @@
   let measured = $state(0);
   const width = $derived(Math.min(MAX_WIDTH, measured || 900));
 
-  let metric = $state<ChangeMetric>('precip_in');
+  // The clicked metric is kept, and the shown one derived, so a tab a model lacks comes back with a model that has it.
+  let picked = $state<ChangeMetric>('precip_in');
   // tone: the metric's colour class, set on the SVG so the panels' marks and the legend read it (app.css).
   const METRICS: { id: ChangeMetric; label: string; tone: string }[] = [
     { id: 'precip_in', label: 'Rain', tone: 'tone-rain' },
@@ -30,7 +31,11 @@
     { id: 'tmax_f', label: 'High', tone: 'tone-high' },
     { id: 'tmin_f', label: 'Low', tone: 'tone-low' }
   ];
-  const current = $derived(METRICS.find((m) => m.id === metric) ?? METRICS[0]);
+  // Previous runs of ECMWF and GEM carry no chance of precipitation.
+  const hasChance = $derived(changes.model !== 'ecmwf_ifs' && changes.model !== 'gem_seamless');
+  const tabs = $derived(METRICS.filter((m) => hasChance || m.id !== 'prob_precip_max'));
+  const current = $derived(tabs.find((m) => m.id === picked) ?? tabs[0]);
+  const metric = $derived(current.id);
 
   // Station-local today, derived once from the response (generated_at and timezone).
   const today = $derived(changesToday(changes));
@@ -96,14 +101,14 @@
   const caption = $derived([
     `Forecast: ${changes.model}.`,
     changes.attribution,
-    ...(pastNullProb ? ['Chance of rain is not available before October 2024.'] : [])
+    ...(pastNullProb && hasChance ? ['Chance of rain is not available before October 2024.'] : [])
   ]);
 </script>
 
 <div class="controls">
   <div class="tabs" role="group" aria-label="Metric">
-    {#each METRICS as m (m.id)}
-      <button type="button" aria-pressed={metric === m.id} onclick={() => (metric = m.id)}>{m.label}</button>
+    {#each tabs as m (m.id)}
+      <button type="button" aria-pressed={metric === m.id} onclick={() => (picked = m.id)}>{m.label}</button>
     {/each}
   </div>
 </div>

@@ -162,7 +162,7 @@ export interface Forecast {
   ensemble: {
     model: string;
     members: number;
-    hourly: { time: string[]; temperature_f: BandSeries; precip_in: BandSeries; precip_accum_in: BandSeries };
+    hourly: { time: string[]; temperature_f: BandSeries; precip_in: BandSeries; precip_accum_in: BandSeries; wind_mph: BandSeries };
     daily: { date: string; tmax_f: Band; tmin_f: Band; precip_in: Band; prob_precip: number | null }[];
   } | null;
 }

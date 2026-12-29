@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { AUTH_DIR } from '../helpers/env';
 import { apiGet, fakeSession, fx, json } from '../helpers/api';
 
@@ -18,7 +18,7 @@ async function setup(page: Page, opts: { forecast?: unknown; forecastStatus?: nu
   await page.route('**/api/v1/me', (r) => json(r, fx.me()));
   await page.route('**/api/v1/stations', (r) => json(r, { stations: [fx.station()] }));
   await page.route(`**/api/v1/stations/${ID}`, (r) => json(r, fx.station()));
-  await page.route(`**/api/v1/stations/${ID}/forecast`, (r) => {
+  await page.route(`**/api/v1/stations/${ID}/forecast*`, (r) => {
     hits.forecast++;
     return json(r, opts.forecast ?? fx.forecast(), opts.forecastStatus ?? 200);
   });
@@ -81,7 +81,7 @@ test('mocked: hourly stack draws the temperature panel, band, median, feels-like
   const stack = page.getByTestId('forecast-stack');
   await expect(stack.getByTestId('panel-stack').locator('path.line-forecast')).toBeVisible();
   await expect(stack.locator('path.line-median')).toHaveCount(1); // temperature only
-  await expect(stack.locator('path.band-outer')).toHaveCount(1);
+  await expect(stack.locator('path.band-outer')).toHaveCount(2); // temperature and wind speed
   await expect(stack.locator('path.line-feels')).toHaveCount(1);
   await expect(stack.locator('path.line-dew')).toHaveCount(1);
   await expect(stack.locator('path.ref-freeze')).toHaveCount(1);
@@ -107,7 +107,7 @@ test('mocked: four panels (temperature, precipitation, sky, wind) with the preci
   await expect(stack.locator('path.line-prob')).toHaveCount(1);
   await expect(stack.locator('path.line-accum, path.band-accum')).toHaveCount(0);
   await expect(stack.getByTestId('legend-precipitation').locator('text.legend-label')).toHaveText([
-    'Precipitation range',
+    'ECMWF range',
     'Hourly rain',
     'Chance of precipitation'
   ]);
@@ -127,8 +127,8 @@ test('mocked: four panels (temperature, precipitation, sky, wind) with the preci
   // 56 arrows on the wind panel, plus the one Direction swatch in its legend (the legend's <path> carries the class too)
   await expect(stack.getByTestId('legend-wind').locator('path.wind-arrow')).toHaveCount(1);
   await expect(stack.locator('path.wind-arrow')).toHaveCount(57);
-  // model ranges: temperature and rain only (the one ribbon above is temperature)
-  await expect(stack.locator('path.band-outer')).toHaveCount(1);
+  // model ranges: temperature, rain and wind speed (the two ribbons are temperature and wind)
+  await expect(stack.locator('path.band-outer')).toHaveCount(2);
   // the fixture has no snowfall
   await expect(stack.locator('path.bar-snow')).toHaveCount(0);
   // one unit label per panel (F, Hourly (in), %, mph) plus the right-hand % (chance) and inHg
@@ -170,7 +170,7 @@ test('mocked: each panel legend draws the series that panel draws, with the seri
   for (const cls of ['line-forecast', 'line-median', 'band-outer', 'line-feels', 'line-dew', 'ref-freeze']) {
     await expect(temp.locator(`.${cls}`), cls).toHaveCount(1);
   }
-  await expect(temp.locator('text.legend-label')).toHaveText(['Forecast', 'Ensemble median', 'Range p10-p90', 'Feels like', 'Dew point', '32 F']);
+  await expect(temp.locator('text.legend-label')).toHaveText(['Forecast', 'ECMWF median', 'ECMWF range', 'Feels like', 'Dew point', '32 F']);
   // the default fixture has no snowfall, so there is no snow swatch
   const precip = stack.getByTestId('legend-precipitation');
   await expect(precip.locator('.bar-snow')).toHaveCount(0);
@@ -178,7 +178,7 @@ test('mocked: each panel legend draws the series that panel draws, with the seri
     await expect(precip.locator(`.${cls}`), cls).toHaveCount(1);
   }
   await expect(stack.getByTestId('legend-sky').locator('.area-cloud, .line-humidity, .line-pressure')).toHaveCount(3);
-  await expect(stack.getByTestId('legend-wind').locator('.line-wind, .line-gust, .wind-arrow')).toHaveCount(3);
+  await expect(stack.getByTestId('legend-wind').locator('.line-wind, .band-outer, .line-gust, .wind-arrow')).toHaveCount(4);
   // the caption keeps model and attribution; the colour sentences are gone (the legends name the series)
   const provenance = page.getByTestId('provenance').first();
   await expect(provenance).not.toContainText('dashed');
@@ -200,7 +200,7 @@ test('mocked: the daily view draws high (solid gold) and low (dashed blue) with 
   const legend = page.getByTestId('legend-daily');
   await expect(legend.locator('.line-tmax')).toHaveCount(1);
   await expect(legend.locator('.line-tmin')).toHaveCount(1);
-  await expect(legend.locator('text.legend-label')).toHaveText(['High', 'Low', 'High p10-p90', 'Low p10-p90', 'Median']);
+  await expect(legend.locator('text.legend-label')).toHaveText(['High', 'Low', 'ECMWF high range', 'ECMWF low range', 'ECMWF median']);
   const plot = (await chart.boundingBox())!;
   for (const t of await legend.locator('text.legend-label').all()) {
     expect((await t.boundingBox())!.x + (await t.boundingBox())!.width).toBeLessThanOrEqual(plot.x + plot.width + 0.5);
@@ -260,11 +260,11 @@ test('mocked: hover and arrow keys read the values at an hour across the stack; 
   await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.00 in, .*Chance of precipitation 20%/);
   await expect(stack.getByTestId('tip-precipitation').locator('text.tip-label')).toHaveText([
     'Hourly rain',
-    'Precipitation range',
+    'ECMWF range',
     'Chance of precipitation'
   ]);
   await expect(slider).toHaveAttribute('aria-valuetext', /Cloud cover [^,]+, Humidity [^,]+, Pressure [\d.]+ inHg/);
-  await expect(slider).toHaveAttribute('aria-valuetext', /Wind speed [^,]+, Gusts [^,]+, Wind from [NESW]{1,3}/);
+  await expect(slider).toHaveAttribute('aria-valuetext', /Wind speed [^,]+, ECMWF speed range [^,]+, Gusts [^,]+, Wind from [NESW]{1,3}/);
   // no visible text: the readout lines are gone, and so is the pointer hint
   await expect(page.locator('.stack-readout, [data-testid="stack-readout"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -390,9 +390,9 @@ test('mocked: daily view: a slider with value text, one tooltip per day (its hig
   await chart.focus();
   await page.keyboard.press('ArrowRight');
   await expect(tip.locator('text.tip-title')).toHaveText('Fri Jul 10');
-  expect(await labels()).toEqual(['High', 'High p10-p90', 'Low', 'Low p10-p90', 'Median']);
+  expect(await labels()).toEqual(['High', 'ECMWF high range', 'Low', 'ECMWF low range', 'ECMWF median']);
   expect(await values()).toEqual(['80 F', '74 F to 86 F', '50 F', '44 F to 55 F', 'high 80 F, low 50 F']);
-  await expect(chart).toHaveAttribute('aria-valuetext', 'Fri Jul 10: High 80 F, High p10-p90 74 F to 86 F, Low 50 F, Low p10-p90 44 F to 55 F, Median high 80 F, low 50 F.');
+  await expect(chart).toHaveAttribute('aria-valuetext', 'Fri Jul 10: High 80 F, ECMWF high range 74 F to 86 F, Low 50 F, ECMWF low range 44 F to 55 F, ECMWF median high 80 F, low 50 F.');
   await expect(chart).toHaveAttribute('aria-valuenow', '0');
   // each tooltip swatch is the legend's class for that series
   await expect(tip.locator('line.line-tmax')).toHaveCount(1);
@@ -407,12 +407,12 @@ test('mocked: daily view: a slider with value text, one tooltip per day (its hig
   // Precipitation: the ensemble range and median, then the chance of rain
   await page.getByRole('button', { name: 'Precipitation' }).click();
   await chart.focus();
-  expect(await labels()).toEqual(['Range p10-p90', 'Median', 'Chance of rain']);
+  expect(await labels()).toEqual(['ECMWF range', 'ECMWF median', 'ECMWF chance of rain']);
   expect(await values()).toEqual(['0.00 in to 0.30 in', '0.02 in', '35%']);
   await expect(tip.locator('rect.band-outer')).toHaveCount(1);
   await page.getByRole('button', { name: 'Temperature' }).click();
   await chart.focus();
-  expect(await labels()).toEqual(['High', 'High p10-p90', 'Low', 'Low p10-p90', 'Median']);
+  expect(await labels()).toEqual(['High', 'ECMWF high range', 'Low', 'ECMWF low range', 'ECMWF median']);
 
   // a pointer at the right edge snaps to the last day, whose box would pass the plot's right edge: it flips left, inside the plot
   const width = Number(await chart.getAttribute('width'));
@@ -727,7 +727,7 @@ test('mocked: clicking a stack legend item hides that series and its tooltip row
   await page.goto(`/stations/${ID}`);
   const stack = page.getByTestId('forecast-stack');
   const temp = stack.getByTestId('legend-temperature');
-  const item = series(temp, 'Ensemble median');
+  const item = series(temp, 'ECMWF median');
   await expect(stack.locator('text.tick-y').first()).toBeAttached();
   const ticks = await stack.locator('text.tick-y').allTextContents();
   const before = (await item.boundingBox())!;
@@ -743,9 +743,9 @@ test('mocked: clicking a stack legend item hides that series and its tooltip row
 
   // pointer hover still works after the click, and the tooltip and value text leave the hidden row out
   await stack.getByTestId('panel-stack').hover({ position: { x: 300, y: 120 } });
-  await expect(stack.getByTestId('tip-temperature')).not.toContainText('Ensemble median');
-  await expect(stack.getByTestId('tip-temperature')).toContainText('Range p10-p90');
-  await expect(stack.getByRole('slider')).not.toHaveAttribute('aria-valuetext', /Ensemble median/);
+  await expect(stack.getByTestId('tip-temperature')).not.toContainText('ECMWF median');
+  await expect(stack.getByTestId('tip-temperature')).toContainText('ECMWF range');
+  await expect(stack.getByRole('slider')).not.toHaveAttribute('aria-valuetext', /ECMWF median/);
 
   // the whole item is the target: a click on the swatch end shows it again
   await item.click({ position: { x: 4, y: 8 } });
@@ -783,7 +783,7 @@ test('mocked: legend items toggle with Enter and Space, show a focus ring, and l
   await expect(stack.locator('path.wind-arrow')).toHaveCount(57);
 
   // a tooltip with every series hidden is not drawn, and the value text skips that panel
-  for (const label of ['Wind speed', 'Gusts', 'Direction']) await series(wind, label).press('Enter');
+  for (const label of ['Wind speed', 'ECMWF speed range', 'Gusts', 'Direction']) await series(wind, label).press('Enter');
   await expect(stack.getByTestId('tip-wind')).toHaveCount(0);
   await expect(stack.getByTestId('tip-sky')).toHaveCount(1);
   await expect(slider).not.toHaveAttribute('aria-valuetext', /Wind|no values/);
@@ -812,19 +812,19 @@ test('mocked: hiding the daily median takes the median lines and its tooltip row
   const chart = page.getByTestId('forecast-chart');
   const legend = page.getByTestId('legend-daily');
   await expect(chart.locator('path.line-median')).toHaveCount(2);
-  await series(legend, 'Median').click();
+  await series(legend, 'ECMWF median').click();
   await expect(chart.locator('path.line-median')).toHaveCount(0);
   await chart.focus();
   await page.keyboard.press('ArrowRight');
   await expect(chart).toHaveAttribute('aria-valuetext', /High 80 F/);
-  await expect(chart).not.toHaveAttribute('aria-valuetext', /Median/);
+  await expect(chart).not.toHaveAttribute('aria-valuetext', /ECMWF median/);
 
   await page.getByRole('button', { name: 'Precipitation', exact: true }).click();
-  await expect(series(legend, 'Median')).toHaveAttribute('aria-pressed', 'true');
+  await expect(series(legend, 'ECMWF median')).toHaveAttribute('aria-pressed', 'true');
   await expect(chart.locator('circle.marker').first()).toBeAttached();
-  await series(legend, 'Median').click();
+  await series(legend, 'ECMWF median').click();
   await expect(chart.locator('circle.marker')).toHaveCount(0);
-  await series(legend, 'Daily range').click();
+  await series(legend, 'ECMWF daily range').click();
   await expect(chart.locator('line.bar-range')).toHaveCount(0);
 });
 
@@ -841,7 +841,7 @@ test('mocked: a mixed rain and snow hour stacks the melted snow on the rain; hid
   await slider.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.05 in, Precipitation range .*Snow \(melted\) 0\.35 in \(0\.05 melted\)/);
+  await expect(slider).toHaveAttribute('aria-valuetext', /Hourly rain 0\.05 in, ECMWF range .*Snow \(melted\) 0\.35 in \(0\.05 melted\)/);
   // one "M x base V top H x V base Z" per bar. Rain bars: hours 0, 1 and 2 first; the snow path has hour 1 only
   const rain = stack.locator('path.bar-precip');
   const snow = stack.locator('path.bar-snow');
@@ -867,4 +867,253 @@ test('mocked: a mixed rain and snow hour stacks the melted snow on the rain; hid
   await slider.focus();
   for (const key of ['Escape', 'ArrowRight', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
   await expect(slider).toHaveAttribute('aria-valuetext', /Snow \(melted\) 0\.00 in\./);
+});
+
+// Model choice and wind range (proposal 10 G and H).
+const MODEL_NAMES: Record<string, string> = { nbm: 'ncep_nbm_conus', gfs: 'gfs_seamless', ecmwf: 'ecmwf_ifs', gem: 'gem_seamless' };
+
+interface ModelRoutes {
+  asked: string[]; // "forecast nbm", "changes nbm", in request order
+  /** Holds the answers for one route and model until the returned function is called. */
+  hold(key: string): () => void;
+  fail: Set<string>; // route and model keys answered with a 502
+}
+
+/** Both forecast routes, answering with the asked model's Open-Meteo name. Call after setup(), so it takes precedence. */
+async function modelRoutes(page: Page): Promise<ModelRoutes> {
+  const gates = new Map<string, Promise<void>>();
+  const m: ModelRoutes = {
+    asked: [],
+    fail: new Set(),
+    hold(key) {
+      let release = () => {};
+      gates.set(key, new Promise<void>((r) => (release = r)));
+      return release;
+    }
+  };
+  const answer = (kind: 'forecast' | 'changes') => async (r: Route) => {
+    const model = new URL(r.request().url()).searchParams.get('model') ?? '';
+    const key = `${kind} ${model}`;
+    m.asked.push(key);
+    await gates.get(key);
+    if (m.fail.has(key)) return json(r, { error: { code: 'upstream_unavailable', message: 'x' } }, 502);
+    if (kind === 'changes') return json(r, { ...fx.forecastChanges(), model: MODEL_NAMES[model] });
+    const f = fx.forecast();
+    f.deterministic!.model = MODEL_NAMES[model];
+    return json(r, f);
+  };
+  await page.route('**/api/v1/stations/*/forecast*', answer('forecast'));
+  await page.route('**/api/v1/stations/*/forecast/changes*', answer('changes'));
+  return m;
+}
+
+const picker = (page: Page) => page.getByLabel('Model');
+
+test('mocked: the model picker sends ?model= (NBM by default), is remembered over a reload and applies to both pages', async ({ page }) => {
+  await setup(page);
+  const m = await modelRoutes(page);
+  await page.goto(`/stations/${ID}`);
+  await expect(page.getByTestId('changes-chart')).toBeVisible();
+  await expect(picker(page)).toHaveValue('nbm');
+  await expect(picker(page).locator('option')).toHaveText(['NBM', 'GFS', 'ECMWF', 'GEM']);
+  expect([...m.asked].sort()).toEqual(['changes nbm', 'forecast nbm']);
+
+  await picker(page).selectOption('gfs');
+  await expect.poll(() => m.asked.slice(2).sort()).toEqual(['changes gfs', 'forecast gfs']);
+  await expect(page.getByTestId('forecast-section').getByTestId('provenance')).toContainText('Forecast: gfs_seamless');
+
+  m.asked.length = 0;
+  await page.reload();
+  await expect(picker(page)).toHaveValue('gfs');
+  await expect.poll(() => [...m.asked].sort()).toEqual(['changes gfs', 'forecast gfs']);
+
+  m.asked.length = 0;
+  await page.goto('/');
+  await expect(picker(page)).toHaveValue('gfs');
+  await expect(page.getByTestId('forecast-row').getByTestId('forecast-stack')).toBeVisible();
+  await picker(page).selectOption('ecmwf');
+  await expect(page.getByTestId('forecast-row').getByTestId('provenance')).toContainText('Forecast: ecmwf_ifs');
+  expect(m.asked).toEqual(['forecast gfs', 'forecast ecmwf']);
+  // the picker belongs to the Forecast view only
+  await page.getByRole('button', { name: 'Rain', exact: true }).click();
+  await expect(picker(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Forecast', exact: true }).click();
+  await expect(picker(page)).toHaveValue('ecmwf');
+});
+
+test('mocked: a model switch keeps the hidden series, the day page, the changes metric and the daily tab', async ({ page }) => {
+  await setup(page);
+  await modelRoutes(page);
+  await page.goto(`/stations/${ID}`);
+  const stack = page.getByTestId('forecast-stack');
+  const median = series(stack.getByTestId('legend-temperature'), 'ECMWF median');
+  await median.click();
+  await stack.getByRole('button', { name: 'Next day' }).click();
+  await page.getByRole('button', { name: 'High', exact: true }).click();
+
+  await picker(page).selectOption('gfs');
+  await expect(page.getByTestId('forecast-section').getByTestId('provenance')).toContainText('gfs_seamless');
+  await expect(page.getByTestId('changes-section').getByTestId('provenance')).toContainText('gfs_seamless');
+  await expect(median).toHaveAttribute('aria-pressed', 'false');
+  await expect(stack.getByTestId('page-range')).toHaveText('Showing Sat, 7/11 to Fri, 7/17');
+  await expect(page.getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Daily (15 days)' }).click();
+  await page.getByRole('button', { name: 'Precipitation', exact: true }).click();
+  await picker(page).selectOption('gem');
+  await expect(page.getByTestId('forecast-section').getByTestId('provenance')).toContainText('gem_seamless');
+  await expect(page.getByRole('button', { name: 'Precipitation', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('mocked: while a model loads the charts stay, dimmed and busy, and the changes view does not wait for the forecast', async ({ page }) => {
+  await setup(page);
+  const m = await modelRoutes(page);
+  await page.goto(`/stations/${ID}`);
+  const forecastBox = page.locator('#forecast [aria-busy]');
+  const changesBox = page.locator('#changes [aria-busy]');
+  await expect(page.getByTestId('changes-chart')).toBeVisible();
+  await expect(forecastBox).toHaveAttribute('aria-busy', 'false');
+
+  const releaseForecast = m.hold('forecast gfs');
+  const releaseChanges = m.hold('changes gfs');
+  await picker(page).selectOption('gfs');
+  // both requests are out while neither has answered
+  await expect.poll(() => m.asked.slice(2).sort()).toEqual(['changes gfs', 'forecast gfs']);
+  await expect(forecastBox).toHaveAttribute('aria-busy', 'true');
+  await expect(changesBox).toHaveAttribute('aria-busy', 'true');
+  expect(await forecastBox.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.55');
+  await expect(page.getByTestId('forecast-stack')).toBeVisible();
+  await expect(page.getByTestId('changes-chart')).toBeVisible();
+  await expect(page.getByText(/^Loading/)).toHaveCount(0);
+
+  releaseChanges();
+  await expect(changesBox).toHaveAttribute('aria-busy', 'false');
+  await expect(forecastBox).toHaveAttribute('aria-busy', 'true');
+  releaseForecast();
+  await expect(forecastBox).toHaveAttribute('aria-busy', 'false');
+  expect(await forecastBox.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+});
+
+test('mocked: a model that fails to load shows the error, not the previous model, and a switch back recovers', async ({ page }) => {
+  await setup(page);
+  const m = await modelRoutes(page);
+  m.fail.add('forecast gem');
+  await page.goto(`/stations/${ID}`);
+  await expect(page.getByTestId('forecast-stack')).toBeVisible();
+  await picker(page).selectOption('gem');
+  await expect(page.locator('#forecast').getByRole('alert')).toContainText('The weather service is unavailable.');
+  await expect(page.getByTestId('forecast-stack')).toHaveCount(0);
+  await picker(page).selectOption('nbm');
+  await expect(page.getByTestId('forecast-stack')).toBeVisible();
+  await expect(page.locator('#forecast').getByRole('alert')).toHaveCount(0);
+});
+
+test('mocked: a dashboard row keeps its old chart, dimmed and busy, while another model loads', async ({ page }) => {
+  await setup(page);
+  const m = await modelRoutes(page);
+  await page.goto('/');
+  const row = page.getByTestId('forecast-row');
+  const box = row.locator('[aria-busy]');
+  await expect(box).toHaveAttribute('aria-busy', 'false');
+
+  const release = m.hold('forecast gfs');
+  await picker(page).selectOption('gfs');
+  await expect.poll(() => m.asked).toEqual(['forecast nbm', 'forecast gfs']);
+  await expect(box).toHaveAttribute('aria-busy', 'true');
+  expect(await box.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.55');
+  await expect(row.getByTestId('forecast-stack')).toBeVisible();
+  await expect(row.getByTestId('provenance')).toContainText('ncep_nbm_conus');
+  await expect(row.getByText('Loading forecast...')).toHaveCount(0);
+
+  release();
+  await expect(box).toHaveAttribute('aria-busy', 'false');
+  await expect(row.getByTestId('provenance')).toContainText('gfs_seamless');
+});
+
+test('mocked: a model without pressure draws no pressure line, axis, legend item, tooltip row or aria label word', async ({ page }) => {
+  const f = fx.forecast();
+  f.deterministic!.hourly.pressure_inhg = f.deterministic!.hourly.pressure_inhg.map(() => null);
+  await setup(page, { forecast: f });
+  await page.goto(`/stations/${ID}`);
+  const stack = page.getByTestId('forecast-stack');
+  const slider = stack.getByRole('slider');
+  await expect(stack.locator('path.line-humidity')).toHaveCount(1);
+  await expect(stack.locator('path.line-pressure')).toHaveCount(0);
+  expect(await rightLabels(stack, 2)).toEqual({ units: [], ticks: [] });
+  await expect(stack.getByTestId('legend-sky').locator('text.legend-label')).toHaveText(['Cloud cover', 'Humidity']);
+  await expect(slider).toHaveAttribute('aria-label', 'Hourly temperature, precipitation, cloud, humidity and wind for 7 days');
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(stack.getByTestId('tip-sky').locator('text.tip-label')).toHaveText(['Cloud cover', 'Humidity']);
+  await expect(slider).not.toHaveAttribute('aria-valuetext', /Pressure/);
+});
+
+test('mocked: ECMWF and GEM hide the Chance of rain tab and its note; the tab returns, still selected, with a model that has it', async ({ page }) => {
+  const c = fx.forecastChanges();
+  c.days = c.days.map((d, i) => ({ ...d, date: `2026-07-0${3 + i}`, prob_precip_max: d.prob_precip_max.map(() => null) }));
+  await setup(page);
+  await page.route(`**/api/v1/stations/${ID}/forecast/changes*`, (r) =>
+    json(r, { ...c, model: MODEL_NAMES[new URL(r.request().url()).searchParams.get('model')!] })
+  );
+  await page.goto(`/stations/${ID}`);
+  await page.getByLabel('From', { exact: true }).fill('2026-07-03');
+  await page.getByLabel('To', { exact: true }).fill('2026-07-09');
+  const section = page.getByTestId('changes-section');
+  const chance = section.getByRole('button', { name: 'Chance of rain' });
+  const note = section.getByText('Chance of rain is not available before October 2024.');
+  await chance.click();
+  await expect(note).toBeVisible();
+
+  for (const model of ['ecmwf', 'gem']) {
+    await picker(page).selectOption(model);
+    await expect(section.getByTestId('provenance')).toContainText(MODEL_NAMES[model]);
+    await expect(section.getByRole('group', { name: 'Metric' }).getByRole('button')).toHaveText(['Rain', 'High', 'Low']);
+    await expect(section.getByRole('button', { name: 'Rain', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(section.locator('figcaption strong')).toHaveText('Rain');
+    await expect(note).toHaveCount(0);
+  }
+
+  await picker(page).selectOption('gfs');
+  await expect(chance).toHaveAttribute('aria-pressed', 'true');
+  await expect(note).toBeVisible();
+});
+
+test('mocked: the wind range is a band behind the speed line, in the axis, legend and tooltip, and hides from the legend', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/stations/${ID}`);
+  const stack = page.getByTestId('forecast-stack');
+  const slider = stack.getByRole('slider');
+  const legend = stack.getByTestId('legend-wind');
+  const band = slider.locator('path.band-outer').nth(1);
+  await expect(slider.locator('path.band-outer')).toHaveCount(2);
+  await expect(legend.locator('text.legend-label')).toHaveText(['Wind speed', 'ECMWF speed range', 'Gusts', 'Direction']);
+  // drawn before (so under) the gust and speed lines
+  expect(await band.evaluate((el) => el.nextElementSibling?.getAttribute('class'))).toBe('line-gust');
+  // the fixture's p90 (24 mph) is above every gust, so the axis reaches it: the band stays inside the wind panel
+  const frame = (await stack.locator('rect.panel-frame').nth(3).boundingBox())!;
+  expect((await band.boundingBox())!.y).toBeGreaterThanOrEqual(frame.y);
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(stack.getByTestId('tip-wind').locator('text.tip-label')).toHaveText(['Wind speed', 'ECMWF speed range', 'Gusts', 'Wind from']);
+  await expect(stack.getByTestId('tip-wind')).toContainText('2 mph to 24 mph');
+
+  await series(legend, 'ECMWF speed range').click();
+  await expect(slider.locator('path.band-outer')).toHaveCount(1); // the temperature band stays
+  await expect(stack.getByTestId('tip-wind')).not.toContainText('ECMWF speed range');
+});
+
+test('mocked: an all-null wind range draws nothing', async ({ page }) => {
+  const f = fx.forecast();
+  const nulls = f.ensemble!.hourly.time.map(() => null);
+  f.ensemble!.hourly.wind_mph = { p10: nulls, p50: nulls, p90: nulls };
+  await setup(page, { forecast: f });
+  await page.goto(`/stations/${ID}`);
+  const stack = page.getByTestId('forecast-stack');
+  const slider = stack.getByRole('slider');
+  await expect(slider.locator('path.line-wind')).toHaveCount(1);
+  await expect(slider.locator('path.band-outer')).toHaveCount(1);
+  await expect(stack.getByTestId('legend-wind').locator('text.legend-label')).toHaveText(['Wind speed', 'Gusts', 'Direction']);
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(stack.getByTestId('tip-wind').locator('text.tip-label')).toHaveText(['Wind speed', 'Gusts', 'Wind from']);
 });

@@ -19,16 +19,16 @@ interface EnsDay {
   prob_precip: number | null;
 }
 
-/** The daily view's temperature rows: High, High range, Low, Low range, Median (the same five labels as its legend). */
+/** The daily view's temperature rows: High, ECMWF high range, Low, ECMWF low range, ECMWF median (the same five labels as its legend). */
 export function dailyTempRows(det: DetDay | undefined, ens: EnsDay | undefined): TipRow[] {
   const rows: TipRow[] = [];
   if (det) rows.push({ label: 'High', value: fmtValue(det.tmax_f, 0, ' F'), mark: 'line', cls: 'line-tmax' });
-  if (ens) rows.push({ label: 'High p10-p90', value: fmtRange(ens.tmax_f.p10, ens.tmax_f.p90, 0, ' F'), mark: 'band', cls: 'band-tmax' });
+  if (ens) rows.push({ label: 'ECMWF high range', value: fmtRange(ens.tmax_f.p10, ens.tmax_f.p90, 0, ' F'), mark: 'band', cls: 'band-tmax' });
   if (det) rows.push({ label: 'Low', value: fmtValue(det.tmin_f, 0, ' F'), mark: 'line', cls: 'line-tmin' });
-  if (ens) rows.push({ label: 'Low p10-p90', value: fmtRange(ens.tmin_f.p10, ens.tmin_f.p90, 0, ' F'), mark: 'band', cls: 'band-tmin' });
+  if (ens) rows.push({ label: 'ECMWF low range', value: fmtRange(ens.tmin_f.p10, ens.tmin_f.p90, 0, ' F'), mark: 'band', cls: 'band-tmin' });
   if (ens) {
     rows.push({
-      label: 'Median',
+      label: 'ECMWF median',
       value: `high ${fmtValue(ens.tmax_f.p50, 0, ' F')}, low ${fmtValue(ens.tmin_f.p50, 0, ' F')}`,
       mark: 'line',
       cls: 'line-median'
@@ -44,14 +44,16 @@ export function dailyTempRows(det: DetDay | undefined, ens: EnsDay | undefined):
 export function dailyPrecipRows(det: DetDay | undefined, ens: EnsDay | undefined): TipRow[] {
   const rows: TipRow[] = [];
   if (ens) {
-    rows.push({ label: 'Range p10-p90', value: fmtRange(ens.precip_in.p10, ens.precip_in.p90, 2, ' in'), mark: 'band', cls: 'band-outer' });
-    rows.push({ label: 'Median', value: fmtValue(ens.precip_in.p50, 2, ' in'), mark: 'line', cls: 'line-median' });
+    rows.push({ label: 'ECMWF range', value: fmtRange(ens.precip_in.p10, ens.precip_in.p90, 2, ' in'), mark: 'band', cls: 'band-outer' });
+    rows.push({ label: 'ECMWF median', value: fmtValue(ens.precip_in.p50, 2, ' in'), mark: 'line', cls: 'line-median' });
   } else if (det) {
     rows.push({ label: 'Precipitation', value: fmtValue(det.precip_in, 2, ' in'), mark: 'line', cls: 'line-forecast' });
   }
   // The same fallback the chart's labels use: ensemble chance first, then the deterministic daily maximum.
   const chance = ens?.prob_precip ?? det?.prob_precip_max ?? null;
-  rows.push({ label: 'Chance of rain', value: fmtValue(chance, 0, '%') });
+  // Named by its source, so the ensemble's chance does not read as the picked model's.
+  const label = ens && ens.prob_precip !== null ? 'ECMWF chance of rain' : 'Chance of rain';
+  rows.push({ label, value: fmtValue(chance, 0, '%') });
   return rows;
 }
 
@@ -119,8 +121,8 @@ export function hourTempRows(
   if (ens) {
     const t = ens.temperature_f;
     rows.push(
-      { label: 'Ensemble median', value: fmtValue(t.p50[i], 0, ' F'), mark: 'line', cls: 'line-median' },
-      { label: 'Range p10-p90', value: fmtRange(t.p10[i], t.p90[i], 0, ' F'), mark: 'band', cls: 'band-outer' }
+      { label: 'ECMWF median', value: fmtValue(t.p50[i], 0, ' F'), mark: 'line', cls: 'line-median' },
+      { label: 'ECMWF range', value: fmtRange(t.p10[i], t.p90[i], 0, ' F'), mark: 'band', cls: 'band-outer' }
     );
   }
   rows.push(

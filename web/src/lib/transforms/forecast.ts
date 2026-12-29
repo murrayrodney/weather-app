@@ -63,7 +63,7 @@ interface HourlyDet {
 interface HourlyWindow {
   time: string[];
   deterministic: HourlyDet | null;
-  ensemble: { temperature_f: BandSeries; precip_in: BandSeries } | null;
+  ensemble: { temperature_f: BandSeries; precip_in: BandSeries; wind_mph: BandSeries } | null;
 }
 
 const HOURS_PER_DAY = 24;
@@ -98,7 +98,7 @@ export function hourlyWindow(f: Forecast, days: number, startIndex = 0): HourlyW
           snow_in: d.snow_in
         }
       : null,
-    ensemble: e ? { temperature_f: e.temperature_f, precip_in: e.precip_in } : null
+    ensemble: e ? { temperature_f: e.temperature_f, precip_in: e.precip_in, wind_mph: e.wind_mph } : null
   };
   return sliceHourly(full, startIndex, stop);
 }
@@ -127,7 +127,7 @@ export function sliceHourly(w: HourlyWindow, start: number, stop: number): Hourl
           snow_in: s(d.snow_in)
         }
       : null,
-    ensemble: e ? { temperature_f: b(e.temperature_f), precip_in: b(e.precip_in) } : null
+    ensemble: e ? { temperature_f: b(e.temperature_f), precip_in: b(e.precip_in), wind_mph: b(e.wind_mph) } : null
   };
 }
 

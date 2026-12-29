@@ -39,7 +39,7 @@ export async function fakeSession(page: Page) {
  * Specs that sign in many times as alex use this so the general per-user limiter is not spent on forecasts.
  */
 export async function mockForecasts(page: Page) {
-  await page.route('**/api/v1/stations/*/forecast', (r) => json(r, fx.forecast()));
+  await page.route('**/api/v1/stations/*/forecast*', (r) => json(r, fx.forecast()));
 }
 
 /** Fresh UI login (for destructive specs that must not burn the shared storageState sessions). */

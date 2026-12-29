@@ -15,7 +15,7 @@ async function gotoRain(page: Page) {
 async function setup(page: Page, ytd: YtdHandler | unknown, core: { me?: unknown; stations?: unknown[] } = {}) {
   await fakeSession(page);
   await mockCore(page, core);
-  await page.route('**/api/v1/stations/*/forecast', (r) => json(r, fx.forecast()));
+  await page.route('**/api/v1/stations/*/forecast*', (r) => json(r, fx.forecast()));
   const urls: URL[] = [];
   await page.route('**/api/v1/ytd*', async (route) => {
     const url = new URL(route.request().url());
@@ -32,7 +32,7 @@ test('mocked: Forecast is the default tab: one row and one /forecast call per se
   });
   const forecastPaths: string[] = [];
   // registered after setup(), so this handler takes precedence over the generic forecast mock
-  await page.route('**/api/v1/stations/*/forecast', (r) => {
+  await page.route('**/api/v1/stations/*/forecast*', (r) => {
     forecastPaths.push(new URL(r.request().url()).pathname);
     return json(r, fx.forecast());
   });
@@ -220,7 +220,7 @@ test('mocked: compact dashboard row: a temperature-only tooltip with forecast, e
   await expect(tip).toBeVisible();
   // only the temperature panel has a tooltip in the compact row
   await expect(row.locator('[data-testid^="tip-"]')).toHaveCount(1);
-  expect(await labels()).toEqual(['Forecast', 'Ensemble median', 'Range p10-p90', 'Feels like', 'Dew point']);
+  expect(await labels()).toEqual(['Forecast', 'ECMWF median', 'ECMWF range', 'Feels like', 'Dew point']);
   // the box matches the row's slider value text at the same hour
   const valueTemp = /Forecast (-?\d+) F/.exec((await slider.getAttribute('aria-valuetext')) ?? '')?.[1];
   expect(await tip.locator('text.tip-value').first().textContent()).toBe(`${valueTemp} F`);
@@ -358,7 +358,7 @@ test('mocked: ytd 404 shows the error panel and Retry reloads stations', async (
     stationCalls++;
     return json(r, { stations: [fx.station()] });
   });
-  await page.route('**/api/v1/stations/*/forecast', (r) => json(r, fx.forecast()));
+  await page.route('**/api/v1/stations/*/forecast*', (r) => json(r, fx.forecast()));
   await page.route('**/api/v1/ytd*', (r) => json(r, { error: { code: 'not_found', message: 'x' } }, 404));
   await gotoRain(page);
   await expect(page.getByText("That isn't available.")).toBeVisible();

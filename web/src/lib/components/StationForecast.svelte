@@ -6,9 +6,11 @@
   import ForecastChart from '$lib/charts/ForecastChart.svelte';
   import { FEATURES, FORECAST_CHANGES_DAYS } from '$lib/config';
   import { createResource } from '$lib/data/resource.svelte';
+  import { forecastModel } from '$lib/forecastModel.svelte';
   import { addDays, daysBetween, localDate } from '$lib/transforms/dates';
   import ErrorPanel from './ErrorPanel.svelte';
   import LoadingBlock from './LoadingBlock.svelte';
+  import ModelSelect from './ModelSelect.svelte';
 
   // The forecast and forecast-change sections of the station page (the first two sections, anchors #forecast and #changes).
   let { station }: { station: Station } = $props();
@@ -34,20 +36,20 @@
     return null;
   });
 
-  // The two forecast routes share one per-user limiter (20/min, burst 10): load them one after the other.
   const forecast = createResource(async (signal) => {
     const id = station.id;
+    const model = forecastModel.value;
     if (!FEATURES.forecast) return null;
-    return getForecast(id, signal);
+    return getForecast(id, model, signal);
   });
   const changes = createResource(async (signal) => {
     const id = station.id;
+    const model = forecastModel.value;
     const f = from;
     const t = to;
     const problem = rangeProblem;
-    const fcStatus = forecast.status;
-    if (!FEATURES.forecast || problem || fcStatus === 'loading') return null;
-    return getForecastChanges(id, f, t, signal);
+    if (!FEATURES.forecast || problem) return null;
+    return getForecastChanges(id, model, f, t, signal);
   });
   const pastNullProb = $derived(
     from < today && (changes.data?.days ?? []).some((d) => d.date < today && d.prob_precip_max.some((v) => v === null))
@@ -62,12 +64,15 @@
 {:else}
   <section id="forecast" class="station-section" data-testid="forecast-section">
     <h2>Forecast</h2>
-    {#if forecast.status === 'loading'}
-      <LoadingBlock label="Loading forecast..." />
-    {:else if forecast.status === 'error'}
+    <div class="controls"><ModelSelect /></div>
+    {#if forecast.status === 'error'}
       <ErrorPanel error={forecast.error} onretry={() => forecast.reload()} />
     {:else if forecast.data}
-      <ForecastChart forecast={forecast.data} />
+      <div class:refreshing={forecast.status === 'loading'} aria-busy={forecast.status === 'loading'}>
+        <ForecastChart forecast={forecast.data} />
+      </div>
+    {:else}
+      <LoadingBlock label="Loading forecast..." />
     {/if}
   </section>
 
@@ -79,14 +84,16 @@
     </div>
     {#if rangeProblem}
       <p class="error-text" role="alert">{rangeProblem}</p>
-    {:else if forecast.status === 'loading' || changes.status === 'loading'}
-      <LoadingBlock label="Loading forecast changes..." />
     {:else if changes.status === 'error' && changes.error instanceof ApiError && changes.error.status === 422}
       <p class="error-text" role="alert">Pick up to 14 days.</p>
     {:else if changes.status === 'error'}
       <ErrorPanel error={changes.error} onretry={() => changes.reload()} />
     {:else if changes.data}
-      <ForecastChangesChart changes={changes.data} {pastNullProb} />
+      <div class:refreshing={changes.status === 'loading'} aria-busy={changes.status === 'loading'}>
+        <ForecastChangesChart changes={changes.data} {pastNullProb} />
+      </div>
+    {:else}
+      <LoadingBlock label="Loading forecast changes..." />
     {/if}
   </section>
 {/if}
