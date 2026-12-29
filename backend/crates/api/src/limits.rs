@@ -66,8 +66,8 @@ pub struct UserLimiters {
     pub search: Box<dyn KeyedLimit>,
     /// 6 per minute, burst 3: baseline candidates and PUT.
     pub baseline: Box<dyn KeyedLimit>,
-    /// 20 per minute, burst 10: `GET .../forecast` and `.../forecast/changes`. Every cache miss spends the process-wide
-    /// Open-Meteo budget (60 calls a minute), so one user must not be able to drain it. (Not named in 02; chosen here.)
+    /// 30 per minute, burst 20: `GET .../forecast` and `.../forecast/changes`. Every cache miss spends the process-wide
+    /// Open-Meteo budget (60 calls a minute), so one user must not be able to drain it. (02 4.9.)
     pub forecast: Box<dyn KeyedLimit>,
 }
 
@@ -85,7 +85,7 @@ impl UserLimiters {
             general: build(quota(120, 40), clock.clone()),
             search: build(quota(30, 10), clock.clone()),
             baseline: build(quota(6, 3), clock.clone()),
-            forecast: build(quota(20, 10), clock),
+            forecast: build(quota(30, 20), clock),
         }
     }
 

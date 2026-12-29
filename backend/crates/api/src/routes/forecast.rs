@@ -9,11 +9,11 @@ use serde_json::{json, Map, Value};
 use crate::access::ViewableStationPath;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{NoQuery, Params};
+use crate::extract::Params;
 use crate::openmeteo::accumulation::{running_sum, start_step};
 use crate::openmeteo::changes::{self, LEADS};
 use crate::openmeteo::percentiles::{daily, hourly, member_days};
-use crate::openmeteo::{EnsembleRaw, ForecastRaw, OmError, ENSEMBLE_MEMBERS};
+use crate::openmeteo::{EnsembleRaw, ForecastModel, ForecastRaw, OmError, ENSEMBLE_MEMBERS};
 use crate::state::AppState;
 
 /// The per-user `forecast` limiter, checked before the station lookup and before any upstream call.
@@ -69,11 +69,20 @@ fn utc(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+/// The optional `model` query parameter; omitted means GFS.
+fn model_param(p: &Params) -> ApiResult<ForecastModel> {
+    p.get("model").map_or(Ok(ForecastModel::default()), |s| {
+        ForecastModel::parse(s).ok_or(ApiError::Validation(
+            "model must be nbm, gfs, ecmwf or gem.",
+        ))
+    })
+}
+
 /// `now` decides where the precipitation totals start (02 5.6): they are computed per request, not cached.
-fn deterministic(f: &ForecastRaw, now: DateTime<Utc>) -> Value {
+fn deterministic(f: &ForecastRaw, model: ForecastModel, now: DateTime<Utc>) -> Value {
     let accum = running_sum(&f.precip, start_step(&f.times, now));
     json!({
-        "model": "gfs_seamless",
+        "model": model.upstream_name(),
         "hourly": {
             "time": iso(&f.times),
             "temperature_f": opt(&f.temp, 1),
@@ -133,6 +142,7 @@ fn ensemble(e: &EnsembleRaw, tz: chrono_tz::Tz, now: DateTime<Utc>) -> Value {
             "temperature_f": bands(&e.temp, steps, 1),
             "precip_in": bands(&e.precip, steps, 3),
             "precip_accum_in": bands(&accum, steps, 3),
+            "wind_mph": bands(&e.wind, steps, 1),
         },
         "daily": daily(&members).iter().map(|d| json!({
             "date": d.date,
@@ -148,10 +158,11 @@ pub async fn forecast(
     State(st): State<AppState>,
     _: ForecastLimit,
     ViewableStationPath(s): ViewableStationPath,
-    _: NoQuery,
+    req: Request,
 ) -> ApiResult<Json<Value>> {
+    let model = model_param(&Params::parse(req.uri().query(), &["model"])?)?;
     let now = st.clock.now();
-    let (f, e) = tokio::join!(st.openmeteo.forecast(&s), st.openmeteo.ensemble(&s));
+    let (f, e) = tokio::join!(st.openmeteo.forecast(&s, model), st.openmeteo.ensemble(&s));
     if let (Err(a), Err(b)) = (&f, &e) {
         // Rate-limited upstream is "busy"; anything else is "unavailable".
         return Err(if matches!(a, OmError::Busy { .. }) {
@@ -164,14 +175,14 @@ pub async fn forecast(
         tracing::warn!(error = %err, "ensemble unavailable; serving the forecast without bands");
     }
     if let Err(err) = &f {
-        tracing::warn!(error = %err, "forecast unavailable; serving the ensemble only");
+        tracing::warn!(error = %err, model = model.upstream_name(), "forecast unavailable; serving the ensemble only");
     }
     let mut generated: Vec<DateTime<Utc>> = Vec::new();
     let mut stale = false;
     let det = f.ok().map(|c| {
         generated.push(c.fetched_at);
         stale |= c.stale;
-        deterministic(&c.value, now)
+        deterministic(&c.value, model, now)
     });
     let ens = e.ok().map(|c| {
         generated.push(c.fetched_at);
@@ -222,7 +233,8 @@ pub async fn changes(
     ViewableStationPath(s): ViewableStationPath,
     req: Request,
 ) -> ApiResult<Json<Value>> {
-    let p = Params::parse(req.uri().query(), &["from", "to"])?;
+    let p = Params::parse(req.uri().query(), &["from", "to", "model"])?;
+    let model = model_param(&p)?;
     let (from, to) = (date(&p, "from")?, date(&p, "to")?);
     let today = st.clock.now().with_timezone(&s.timezone()).date_naive();
     let earliest = NaiveDate::from_ymd_opt(2024, 1, 1).expect("static date");
@@ -235,13 +247,13 @@ pub async fn changes(
     }
     let c = st
         .openmeteo
-        .previous_runs(&s, from, to)
+        .previous_runs(&s, model, from, to)
         .await
         .map_err(map_err)?;
     Ok(Json(json!({
         "station_id": s.id(),
         "timezone": s.timezone().name(),
-        "model": "gfs_seamless",
+        "model": model.upstream_name(),
         "generated_at": c.fetched_at.to_rfc3339_opts(SecondsFormat::Secs, true),
         "units": { "temperature": "F", "precipitation": "in" },
         "attribution": ATTRIBUTION,

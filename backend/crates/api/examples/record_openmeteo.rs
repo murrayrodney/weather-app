@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Result};
-use api::openmeteo::{FORECAST_DAILY, FORECAST_HOURLY, FORECAST_WIND_SPEED_UNIT};
+use api::openmeteo::{ENSEMBLE_HOURLY, FORECAST_DAILY, FORECAST_HOURLY, FORECAST_WIND_SPEED_UNIT};
 use chrono::{Duration, NaiveDate, Utc};
 
 fn arg(name: &str) -> Option<String> {
@@ -96,7 +96,8 @@ async fn main() -> Result<()> {
     let mut p = common.clone();
     p.retain(|(k, _)| *k != "models");
     p.push(("models", "ecmwf_ifs025".into()));
-    p.push(("hourly", "temperature_2m,precipitation".into()));
+    p.push(("hourly", ENSEMBLE_HOURLY.into()));
+    p.push(("wind_speed_unit", FORECAST_WIND_SPEED_UNIT.into()));
     p.push(("forecast_days", "15".into()));
     let body = get(
         &client,
